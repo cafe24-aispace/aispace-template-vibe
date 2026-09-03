@@ -264,6 +264,7 @@ function pageHome(req, res, msg, err) {
 
   <p class="foot">${esc(s.footer_note || '')}
     ${s.contact ? ` · <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>` : ''}</p>
+  <p class="foot-top"><a class="to-top" href="#main">맨 위로 ↑</a></p>
 </div></main>
 <script>
 /* 예시 칩을 누르면 입력창을 채운다. 없어도 직접 적으면 그대로 동작한다. */
