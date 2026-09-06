@@ -156,7 +156,7 @@ const CSS = `
 .stage-url{flex:1;min-width:120px;font-size:var(--fs-xs);color:var(--ink-3);
   background:var(--paper);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px var(--s3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stage-frame{width:100%;height:min(72vh,760px);border:0;display:block;background:#fff}
+.stage-frame{width:100%;height:min(72vh,760px);border:0;display:block;background:var(--paper)}
 .stage-frame.narrow{max-width:390px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 
 .code{font-family:var(--mono);font-size:var(--fs-xs);
