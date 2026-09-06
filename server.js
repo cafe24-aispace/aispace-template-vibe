@@ -176,6 +176,47 @@ const CSS = `
 .ver-n{font-weight:var(--fw-black);font-variant-numeric:tabular-nums;min-width:26px}
 .ver-p{flex:1;min-width:140px;font-size:var(--fs-sm);color:var(--ink-2)}
 .ver-t{font-size:var(--fs-xs);color:var(--ink-3)}
+
+/* 공개 레이아웃 프레임 */
+.pub{min-height:100vh;display:flex;flex-direction:column}
+.topbar{padding:var(--s4) 0;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;background:var(--bg)}
+.skip{position:absolute;left:var(--s4);top:-60px;z-index:60;background:var(--paper);
+  color:var(--ink);padding:0 var(--s4);border-radius:var(--r);font-size:var(--fs-sm);
+  min-height:44px;display:inline-flex;align-items:center}
+.skip:focus{top:var(--s4);text-decoration:none}
+.sitefoot{margin-top:auto;padding:var(--s6) 0 var(--s8);color:var(--ink-3);font-size:var(--fs-xs)}
+.to-top{display:inline-block;margin-top:var(--s2);font-size:var(--fs-xs);
+  color:var(--ink-3);font-weight:var(--fw-bold)}
+.to-top:hover{color:var(--ink);text-decoration:none}
+
+/* 히어로 */
+.hero{padding:var(--s8) 0 var(--s9)}
+.hero-copy{min-width:0}
+
+/* 글로우 링크 */
+.ghostlink{display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;
+  color:var(--ink-2);font-size:var(--fs-sm);font-weight:var(--fw-semib)}
+.ghostlink:hover{color:var(--ink);text-decoration:none}
+
+/* 인라인 강조 */
+.hl{color:var(--accent-light)}
+
+/* 쿼터 핀 */
+.pin{margin-left:auto;flex:none;width:20px;height:20px}
+
+/* 초안 정보 */
+.draft-info{padding:var(--s4) var(--s5) var(--s5)}
+.draft-info h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);line-height:1.3;
+  letter-spacing:-.02em;color:var(--ink)}
+
+/* AI 상태 */
+.statusline{margin-top:var(--s2);font-size:var(--fs-xs);color:var(--ink-3);letter-spacing:-.02em}
+.statusline:empty{margin-top:0}
+
+/* 입장 애니메이션 */
+.rise{animation:vb-rise .5s cubic-bezier(.22,.61,.36,1) both}
+@keyframes vb-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.rise{animation:none}}
 `;
 
 /* ── 생성물 서빙 — 2겹 방어의 실제 차단선 ─────────────────
