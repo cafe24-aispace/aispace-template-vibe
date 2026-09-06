@@ -122,7 +122,7 @@ const skin = (s) => (s.brand_accent && /^#[0-9a-f]{3,8}$/i.test(s.brand_accent)
 const CSS = `
 /* 시그니처 — 남은 횟수. 방문자가 가장 먼저 보는 숫자. */
 .quota{display:inline-flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4);
-  border-radius:999px;background:var(--wash);border:1px solid var(--edge);
+  border-radius:var(--r-pill);background:var(--wash);border:1px solid var(--edge);
   font-size:var(--fs-sm);font-weight:650;color:var(--accent)}
 .quota b{font-size:1.15rem;font-weight:800;font-variant-numeric:tabular-nums}
 
@@ -131,7 +131,7 @@ const CSS = `
 .ask textarea{min-height:104px;font-size:1.02rem;line-height:1.6}
 .chips{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 .chip{display:inline-flex;align-items:center;min-height:38px;padding:0 var(--s4);
-  border:1px solid var(--line);border-radius:999px;background:var(--paper);
+  border:1px solid var(--line);border-radius:var(--r-pill);background:var(--paper);
   font:inherit;font-size:var(--fs-sm);color:var(--ink-2);cursor:pointer}
 .chip:hover{border-color:var(--edge);background:var(--wash);color:var(--accent)}
 
@@ -152,14 +152,14 @@ const CSS = `
 .stage-bar{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
   border-bottom:1px solid var(--line);background:var(--line-2);flex-wrap:wrap}
 .dots{display:flex;gap:5px}
-.dots i{width:9px;height:9px;border-radius:999px;background:var(--line);display:block}
+.dots i{width:9px;height:9px;border-radius:var(--r-pill);background:var(--line);display:block}
 .stage-url{flex:1;min-width:120px;font-size:var(--fs-xs);color:var(--ink-3);
-  background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:3px var(--s3);
+  background:var(--paper);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px var(--s3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stage-frame{width:100%;height:min(72vh,760px);border:0;display:block;background:#fff}
 .stage-frame.narrow{max-width:390px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--fs-xs);
+.code{font-family:var(--mono);font-size:var(--fs-xs);
   line-height:1.7;background:var(--ink);color:#e8eaf0;border-radius:var(--r);padding:var(--s5);
   overflow:auto;max-height:520px;white-space:pre;tab-size:2}
 
