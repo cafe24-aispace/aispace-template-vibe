@@ -160,7 +160,7 @@ const CSS = `
 .stage-frame.narrow{max-width:390px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 
 .code{font-family:var(--mono);font-size:var(--fs-xs);
-  line-height:1.7;background:var(--ink);color:#e8eaf0;border-radius:var(--r);padding:var(--s5);
+  line-height:1.7;background:var(--ink);color:var(--code-fg);border-radius:var(--r);padding:var(--s5);
   overflow:auto;max-height:520px;white-space:pre;tab-size:2}
 
 /* 프롬프트 ↔ 미리보기 2분할 — 작업대 */
