@@ -123,8 +123,8 @@ const CSS = `
 /* 시그니처 — 남은 횟수. 방문자가 가장 먼저 보는 숫자. */
 .quota{display:inline-flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4);
   border-radius:var(--r-pill);background:var(--wash);border:1px solid var(--edge);
-  font-size:var(--fs-sm);font-weight:650;color:var(--accent)}
-.quota b{font-size:1.15rem;font-weight:800;font-variant-numeric:tabular-nums}
+  font-size:var(--fs-sm);font-weight:var(--fw-semib);color:var(--accent)}
+.quota b{font-size:1.15rem;font-weight:var(--fw-black);font-variant-numeric:tabular-nums}
 
 .ask{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-lg);
   padding:var(--s6);box-shadow:var(--shadow)}
@@ -144,7 +144,7 @@ const CSS = `
 .draft-fig iframe{position:absolute;inset:0;width:200%;height:200%;border:0;
   transform:scale(.5);transform-origin:0 0;pointer-events:none}
 .draft-body{padding:var(--s4) var(--s5) var(--s5)}
-.draft-body h3{font-size:var(--fs-h3);font-weight:700;color:var(--ink);margin-bottom:2px}
+.draft-body h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);color:var(--ink);margin-bottom:2px}
 .draft-meta{font-size:var(--fs-xs);color:var(--ink-3)}
 
 /* 미리보기 — 액자처럼. 이 안이 생성물이라는 게 눈에 보여야 한다. */
@@ -173,7 +173,7 @@ const CSS = `
 .ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
   border:1px solid var(--line);border-radius:var(--r);background:var(--paper);flex-wrap:wrap}
 .ver.now{border-color:var(--edge);background:var(--wash)}
-.ver-n{font-weight:800;font-variant-numeric:tabular-nums;min-width:26px}
+.ver-n{font-weight:var(--fw-black);font-variant-numeric:tabular-nums;min-width:26px}
 .ver-p{flex:1;min-width:140px;font-size:var(--fs-sm);color:var(--ink-2)}
 .ver-t{font-size:var(--fs-xs);color:var(--ink-3)}
 `;
@@ -302,7 +302,7 @@ function pageProject(req, res, id, view, msg) {
     ${q.perVisitor ? `<span class="quota">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회</span>` : ''}
   </div>
 
-  <h1 style="font-size:1.6rem;font-weight:800;letter-spacing:-.03em;margin-bottom:var(--s2)">${esc(p.title)}</h1>
+  <h1 style="font-size:1.6rem;font-weight:var(--fw-black);letter-spacing:-.03em;margin-bottom:var(--s2)">${esc(p.title)}</h1>
   <p class="muted" style="font-size:var(--fs-sm);margin:0 0 var(--s5)">
     ${esc(p.prompt)}${cur.model ? ` · ${esc(cur.model)}` : ''}</p>
 
@@ -397,7 +397,7 @@ function pageExport(id) {
 
   return layout('어디에 올리나요', `<main class="section"><div class="wrap" style="max-width:680px">
     <p><a href="/p/${p.id}">← ${esc(p.title)}</a></p>
-    <h1 style="font-size:1.6rem;font-weight:800;letter-spacing:-.03em;margin:var(--s3) 0 var(--s5)">
+    <h1 style="font-size:1.6rem;font-weight:var(--fw-black);letter-spacing:-.03em;margin:var(--s3) 0 var(--s5)">
       만든 걸 실제로 띄우려면</h1>
 
     <div class="card">
@@ -443,7 +443,7 @@ function pageAdmin() {
   ${!st.persistent ? `<div class="note note-warn"><strong>임시 저장 중입니다.</strong>
      지금 만든 초안은 다시 배포하면 사라질 수 있습니다.</div>` : ''}
   <div class="card">
-    <h2 class="card-title">만들어진 초안 <span class="muted num" style="font-weight:400">${list.length}</span></h2>
+    <h2 class="card-title">만들어진 초안 <span class="muted num" style="font-weight:var(--fw-normal)">${list.length}</span></h2>
     ${list.length ? `<div class="tablewrap"><table>
       <tr><th>제목</th><th>요청</th><th>버전</th><th>만든 사람</th><th>마지막</th><th></th></tr>
       ${list.map((p) => `<tr>
@@ -512,7 +512,7 @@ function pageUsage() {
   </div>
 
   <div class="card">
-    <h2 class="card-title">남긴 연락처 <span class="muted num" style="font-weight:400">${(d.leads || []).length}</span></h2>
+    <h2 class="card-title">남긴 연락처 <span class="muted num" style="font-weight:var(--fw-normal)">${(d.leads || []).length}</span></h2>
     <p class="hint" style="margin:0 0 var(--s4)">초안을 보고 "실제로 만들고 싶다"며 연락처를 남긴 사람들입니다.</p>
     ${(d.leads || []).length ? `<div class="tablewrap"><table>
       <tr><th>연락처</th><th>본 초안</th><th>시각</th></tr>
