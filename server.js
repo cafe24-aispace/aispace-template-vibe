@@ -145,8 +145,8 @@ main.section.section-bench>.wrap{display:block}
 .draft-fig{aspect-ratio:16/10;background:var(--line-2);position:relative;overflow:hidden}
 .draft-fig iframe{position:absolute;inset:0;width:200%;height:200%;border:0;
   transform:scale(.5);transform-origin:0 0;pointer-events:none}
-.draft-body{padding:var(--s4) var(--s5) var(--s5)}
-.draft-body h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);color:var(--ink);margin-bottom:0}
+.draft-info{padding:var(--s4) var(--s5) var(--s5)}
+.draft-info h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);color:var(--ink);margin-bottom:0}
 .draft-meta{font-size:var(--fs-xs);color:var(--ink-3)}
 
 /* 미리보기 — 액자처럼. 이 안이 생성물이라는 게 눈에 보여야 한다. */
@@ -187,9 +187,9 @@ body.pub .topbar{padding:var(--spacing-24) 0;border-bottom:1px solid var(--line)
   min-height:var(--touch-target-min);display:inline-flex;align-items:center}
 .skip:focus{top:var(--s4);text-decoration:none}
 .sitefoot{margin-top:auto;padding:var(--s6) 0 var(--s8);color:var(--ink-3);font-size:var(--fs-xs)}
-.to-top{display:inline-block;margin-top:var(--s2);font-size:var(--fs-xs);
-  color:var(--ink-3);font-weight:var(--fw-bold)}
-.to-top:hover{color:var(--ink);text-decoration:none}
+.to-top{display:inline-block;margin-top:var(--spacing-8);font-size:var(--text-caption);
+  color:var(--ink-3);font-weight:var(--w-bold)}
+.to-top:hover{color:var(--ink);text-decoration:underline}
 
 /* 글로우 링크 */
 .ghostlink{display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;
@@ -243,18 +243,18 @@ function pageHome(req, res, msg, err) {
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 6);
 
   return layout(`${s.service_name || '초안 만들기'} · ${s.biz_name || ''}`, `
-<main class="section"><div class="wrap">
-  <div class="row" style="justify-content:space-between;margin-bottom:var(--s5)">
-    <nav aria-label="주요"><p class="eyebrow">${esc(s.biz_name || '')}</p></nav>
+<nav class="topbar" aria-label="주요"><div class="wrap">
+  <p class="eyebrow">${esc(s.biz_name || '')}</p>
+  <a class="ghostlink" href="#examples">예시 보기 →</a>
+</div></nav>
+<main id="main" class="section"><div class="wrap">
+  <div class="hero-copy">
+    <h1 class="vh-t rise">${esc(s.headline || '한 줄만 적으면 초안이 나옵니다')}</h1>
+    <p class="lede vh-s rise" style="--i:1">${esc(s.sub || '')}</p>
     ${q.perVisitor ? `<p class="quota rise" style="--i:2">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회<svg class="pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg></p>` : ''}
   </div>
-
-  <h1 class="vh-t rise">${esc(s.headline || '한 줄만 적으면 초안이 나옵니다')}</h1>
-  <p class="lede vh-s rise" style="--i:1">${esc(s.sub || '')}</p>
-
   ${msg ? `<div class="note note-ok" style="margin-top:var(--s5)">${esc(msg)}</div>` : ''}
   ${err ? `<div class="note note-stop" style="margin-top:var(--s5)">${esc(err)}</div>` : ''}
-
   <div class="ask rise" style="--i:3;margin-top:var(--s6)">
     ${q.allowed ? `<form method="POST" action="/build" id="f">
       <div class="field"><label for="q">무엇을 만들까요?</label>
@@ -266,35 +266,35 @@ function pageHome(req, res, msg, err) {
         <button class="btn btn-primary" type="submit" id="go">초안 만들기</button>
         <span class="hint">40초에서 1분쯤 걸립니다. 창을 닫지 말고 기다려 주세요.</span>
       </div>
-      <span class="statusline" role="status" aria-live="polite" id="sl"></span>
+      <p class="statusline" role="status" aria-live="polite" id="status"></p>
     </form>` : `<div class="note note-warn" style="margin:0">
       <strong>${q.reason === 'daily' ? '오늘 만들 수 있는 횟수를 다 썼습니다.' : esc(s.limit_msg || '체험 횟수를 다 썼습니다.')}</strong>
       ${q.reason === 'daily' ? ' 내일 다시 시도해 주세요.' : ''}
       ${s.contact ? `<br>문의: <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>` : ''}
     </div>`}
   </div>
-
-  ${mine.length ? `<div class="section">
-    <h2 class="card-title">${(d.projects || []).some((p) => p.vid === vid) ? '내가 만든 것' : '이런 걸 만들 수 있습니다'}</h2>
-    <div class="drafts">${mine.map((p) => {
+</div></main>
+${mine.length ? `<section class="section" id="examples"><div class="wrap">
+  <h2 class="card-title">${(d.projects || []).some((p) => p.vid === vid) ? '내가 만든 것' : '이런 걸 만들 수 있습니다'}</h2>
+  <div class="drafts">${mine.map((p) => {
     const v = p.versions[p.versions.length - 1];
     return `<a class="draft" href="/p/${p.id}">
       <div class="draft-fig"><iframe src="/view/${p.id}/${v.v}" title="${esc(p.title)} 미리보기"
         sandbox loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
-      <div class="draft-body"><h3>${esc(p.title)}</h3>
+      <div class="draft-info"><h3>${esc(p.title)}</h3>
         <div class="draft-meta">${esc(p.label || '초안')} · 버전 ${p.versions.length}개${p.sample ? ' · 예시' : ''}</div></div>
     </a>`;
   }).join('')}</div>
-  </div>` : ''}
-
-  <footer class="sitefoot"><p>${esc(s.footer_note || '')}
+</div></section>` : ''}
+<footer class="sitefoot"><div class="wrap">
+  <p class="foot">${esc(s.footer_note || '')}
     ${s.contact ? ` · <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>` : ''}</p>
-  <p class="foot-top"><a class="to-top" href="#main">맨 위로 ↑</a></p></footer>
-</div></main>
+  <a class="to-top" href="#main">맨 위로 ↑</a>
+</div></footer>
 <script>
 /* 예시 칩을 누르면 입력창을 채운다. 없어도 직접 적으면 그대로 동작한다. */
 (function(){
-  var q=document.getElementById('q'),f=document.getElementById('f'),go=document.getElementById('go'),sl=document.getElementById('sl');
+  var q=document.getElementById('q'),f=document.getElementById('f'),go=document.getElementById('go'),sl=document.getElementById('status');
   document.querySelectorAll('.chip').forEach(function(c){
     c.addEventListener('click',function(){
       document.querySelectorAll('.chip').forEach(function(o){o.setAttribute('aria-pressed','false');});
