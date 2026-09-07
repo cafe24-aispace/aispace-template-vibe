@@ -193,7 +193,7 @@ body.pub .topbar{padding:var(--spacing-24) 0;border-bottom:1px solid var(--line)
 
 /* 글로우 링크 */
 .ghostlink{display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;
-  color:var(--ink-on-blue);font-size:var(--fs-sm);font-weight:var(--w-medium);letter-spacing:-.024em}
+  padding:0 var(--s2);color:var(--ink-on-blue);font-size:var(--fs-sm);font-weight:var(--w-medium);letter-spacing:-.024em;background:none;border:0}
 .ghostlink:hover{text-decoration:underline}
 
 /* AI 상태 */
