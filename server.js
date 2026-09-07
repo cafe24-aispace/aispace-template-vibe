@@ -123,13 +123,9 @@ const CSS = `
 /* SKIN main.section>.wrap 2열 그리드가 bench 페이지에 침투하지 않도록 차단 (specificity 0,0,2,2) */
 main.section.section-bench>.wrap{display:block}
 /* 시그니처 — 남은 횟수. 방문자가 가장 먼저 보는 숫자. */
-.quota{display:flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4);
-  border-radius:var(--r-lg);background:var(--panel);border:1px solid var(--edge);
-  font-size:var(--fs-sm);font-weight:var(--fw-semib);color:var(--accent)}
+.quota{display:flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4)}
 .quota b{font-size:var(--text-body-lg);font-weight:var(--w-bold);font-variant-numeric:tabular-nums}
 
-.ask{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-lg);
-  padding:var(--s6);box-shadow:var(--shadow)}
 .ask textarea{min-height:104px;font-size:var(--text-body);line-height:1.6}
 .chips{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 .chip{display:inline-flex;align-items:center;min-height:38px;padding:0 var(--s4);
@@ -172,8 +168,7 @@ main.section.section-bench>.wrap{display:block}
 .bench-side .card+.card{margin-top:var(--s5)}
 
 .vers{display:grid;gap:var(--s2)}
-.ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
-  border:1px solid var(--line);border-radius:var(--r);background:var(--paper);flex-wrap:wrap}
+.ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4)}
 .ver.now{border-color:var(--edge);background:var(--wash)}
 .ver-n{font-weight:var(--w-bold);font-variant-numeric:tabular-nums;min-width:26px}
 .ver-p{flex:1;min-width:140px;font-size:var(--fs-sm);color:var(--ink-2)}
