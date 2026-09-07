@@ -120,15 +120,17 @@ const skin = (s) => (s.brand_accent && /^#[0-9a-f]{3,8}$/i.test(s.brand_accent)
   ? `:root{--accent:${s.brand_accent}}` : '');
 
 const CSS = `
+/* SKIN main.section>.wrap 2열 그리드가 bench 페이지에 침투하지 않도록 차단 (specificity 0,0,2,2) */
+main.section.section-bench>.wrap{display:block}
 /* 시그니처 — 남은 횟수. 방문자가 가장 먼저 보는 숫자. */
-.quota{display:inline-flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4);
-  border-radius:var(--r-pill);background:var(--wash);border:1px solid var(--edge);
+.quota{display:flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4);
+  border-radius:var(--r-lg);background:var(--panel);border:1px solid var(--edge);
   font-size:var(--fs-sm);font-weight:var(--fw-semib);color:var(--accent)}
-.quota b{font-size:1.15rem;font-weight:var(--fw-black);font-variant-numeric:tabular-nums}
+.quota b{font-size:var(--text-body-lg);font-weight:var(--w-bold);font-variant-numeric:tabular-nums}
 
 .ask{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-lg);
   padding:var(--s6);box-shadow:var(--shadow)}
-.ask textarea{min-height:104px;font-size:1.02rem;line-height:1.6}
+.ask textarea{min-height:104px;font-size:var(--text-body);line-height:1.6}
 .chips{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 .chip{display:inline-flex;align-items:center;min-height:38px;padding:0 var(--s4);
   border:1px solid var(--line);border-radius:var(--r-pill);background:var(--paper);
@@ -138,23 +140,23 @@ const CSS = `
 /* 초안 목록 */
 .drafts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s5)}
 .draft{display:block;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);
-  overflow:hidden;transition:border-color .15s ease}
+  overflow:hidden;transition:border-color var(--duration-instant) var(--easing-in-out)}
 .draft:hover{text-decoration:none;border-color:var(--edge)}
 .draft-fig{aspect-ratio:16/10;background:var(--line-2);position:relative;overflow:hidden}
 .draft-fig iframe{position:absolute;inset:0;width:200%;height:200%;border:0;
   transform:scale(.5);transform-origin:0 0;pointer-events:none}
 .draft-body{padding:var(--s4) var(--s5) var(--s5)}
-.draft-body h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);color:var(--ink);margin-bottom:2px}
+.draft-body h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);color:var(--ink);margin-bottom:0}
 .draft-meta{font-size:var(--fs-xs);color:var(--ink-3)}
 
 /* 미리보기 — 액자처럼. 이 안이 생성물이라는 게 눈에 보여야 한다. */
 .stage{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
 .stage-bar{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
   border-bottom:1px solid var(--line);background:var(--line-2);flex-wrap:wrap}
-.dots{display:flex;gap:5px}
+.dots{display:flex;gap:var(--s2)}
 .dots i{width:9px;height:9px;border-radius:var(--r-pill);background:var(--line);display:block}
 .stage-url{flex:1;min-width:120px;font-size:var(--fs-xs);color:var(--ink-3);
-  background:var(--paper);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px var(--s3);
+  background:var(--paper);border:1px solid var(--line);border-radius:var(--r-pill);padding:var(--s1) var(--s3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stage-frame{width:100%;height:min(72vh,760px);border:0;display:block;background:var(--paper)}
 .stage-frame.narrow{max-width:390px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
@@ -173,13 +175,13 @@ const CSS = `
 .ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
   border:1px solid var(--line);border-radius:var(--r);background:var(--paper);flex-wrap:wrap}
 .ver.now{border-color:var(--edge);background:var(--wash)}
-.ver-n{font-weight:var(--fw-black);font-variant-numeric:tabular-nums;min-width:26px}
+.ver-n{font-weight:var(--w-bold);font-variant-numeric:tabular-nums;min-width:26px}
 .ver-p{flex:1;min-width:140px;font-size:var(--fs-sm);color:var(--ink-2)}
 .ver-t{font-size:var(--fs-xs);color:var(--ink-3)}
 
 /* 공개 레이아웃 프레임 */
 .pub{min-height:100vh;display:flex;flex-direction:column}
-.topbar{padding:var(--s4) 0;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;background:var(--bg)}
+body.pub .topbar{padding:var(--spacing-24) 0;border-bottom:1px solid var(--line);background:var(--bg)}
 .skip{position:absolute;left:var(--s4);top:-60px;z-index:60;background:var(--paper);
   color:var(--ink);padding:0 var(--s4);border-radius:var(--r);font-size:var(--fs-sm);
   min-height:44px;display:inline-flex;align-items:center}
@@ -189,34 +191,18 @@ const CSS = `
   color:var(--ink-3);font-weight:var(--fw-bold)}
 .to-top:hover{color:var(--ink);text-decoration:none}
 
-/* 히어로 */
-.hero{padding:var(--s8) 0 var(--s9)}
-.hero-copy{min-width:0}
-
 /* 글로우 링크 */
 .ghostlink{display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;
-  color:var(--ink-2);font-size:var(--fs-sm);font-weight:var(--fw-semib)}
-.ghostlink:hover{color:var(--ink);text-decoration:none}
+  color:var(--ink-on-blue);font-size:var(--fs-sm);font-weight:var(--w-medium);letter-spacing:-.024em}
+.ghostlink:hover{text-decoration:underline}
 
 /* 인라인 강조 */
-.hl{color:var(--accent-light)}
-
-/* 쿼터 핀 */
-.pin{margin-left:auto;flex:none;width:20px;height:20px}
-
-/* 초안 정보 */
-.draft-info{padding:var(--s4) var(--s5) var(--s5)}
-.draft-info h3{font-size:var(--fs-h3);font-weight:var(--fw-bold);line-height:1.3;
-  letter-spacing:-.02em;color:var(--ink)}
+.hl{color:var(--color-signal-yellow)}
 
 /* AI 상태 */
-.statusline{margin-top:var(--s2);font-size:var(--fs-xs);color:var(--ink-3);letter-spacing:-.02em}
+.statusline{margin-top:var(--s2);font-size:var(--fs-xs);color:var(--ink-3);letter-spacing:-.02em;display:block}
 .statusline:empty{margin-top:0}
 
-/* 입장 애니메이션 */
-.rise{animation:vb-rise .5s cubic-bezier(.22,.61,.36,1) both}
-@keyframes vb-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.rise{animation:none}}
 `;
 
 /* ── 생성물 서빙 — 2겹 방어의 실제 차단선 ─────────────────
@@ -262,7 +248,7 @@ function pageHome(req, res, msg, err) {
   return layout(`${s.service_name || '초안 만들기'} · ${s.biz_name || ''}`, `
 <main class="section"><div class="wrap">
   <div class="row" style="justify-content:space-between;margin-bottom:var(--s5)">
-    <p class="eyebrow">${esc(s.biz_name || '')}</p>
+    <nav aria-label="주요"><p class="eyebrow">${esc(s.biz_name || '')}</p></nav>
     ${q.perVisitor ? `<span class="quota">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회</span>` : ''}
   </div>
 
@@ -278,11 +264,12 @@ function pageHome(req, res, msg, err) {
         <textarea id="q" name="prompt" required maxlength="600" rows="3"
           placeholder="예: 동네 빵집 랜딩 페이지. 매일 아침 6시에 굽는다는 걸 강조하고 싶어."></textarea></div>
       <div class="chips">${EXAMPLES.map((x) =>
-    `<button class="chip" type="button" data-q="${esc(x)}">${esc(x.length > 24 ? x.slice(0, 24) + '…' : x)}</button>`).join('')}</div>
+    `<button class="chip" type="button" aria-pressed="false" data-q="${esc(x)}">${esc(x.length > 24 ? x.slice(0, 24) + '…' : x)}</button>`).join('')}</div>
       <div class="row" style="margin-top:var(--s5)">
         <button class="btn btn-primary" type="submit" id="go">초안 만들기</button>
         <span class="hint">40초에서 1분쯤 걸립니다. 창을 닫지 말고 기다려 주세요.</span>
       </div>
+      <span class="statusline" role="status" aria-live="polite" id="sl"></span>
     </form>` : `<div class="note note-warn" style="margin:0">
       <strong>${q.reason === 'daily' ? '오늘 만들 수 있는 횟수를 다 썼습니다.' : esc(s.limit_msg || '체험 횟수를 다 썼습니다.')}</strong>
       ${q.reason === 'daily' ? ' 내일 다시 시도해 주세요.' : ''}
@@ -303,19 +290,24 @@ function pageHome(req, res, msg, err) {
   }).join('')}</div>
   </div>` : ''}
 
-  <p class="foot">${esc(s.footer_note || '')}
+  <footer class="sitefoot"><p>${esc(s.footer_note || '')}
     ${s.contact ? ` · <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>` : ''}</p>
-  <p class="foot-top"><a class="to-top" href="#main">맨 위로 ↑</a></p>
+  <p class="foot-top"><a class="to-top" href="#main">맨 위로 ↑</a></p></footer>
 </div></main>
 <script>
 /* 예시 칩을 누르면 입력창을 채운다. 없어도 직접 적으면 그대로 동작한다. */
 (function(){
-  var q=document.getElementById('q'),f=document.getElementById('f'),go=document.getElementById('go');
+  var q=document.getElementById('q'),f=document.getElementById('f'),go=document.getElementById('go'),sl=document.getElementById('sl');
   document.querySelectorAll('.chip').forEach(function(c){
-    c.addEventListener('click',function(){q.value=c.getAttribute('data-q');q.focus();});
+    c.addEventListener('click',function(){
+      document.querySelectorAll('.chip').forEach(function(o){o.setAttribute('aria-pressed','false');});
+      c.setAttribute('aria-pressed','true');
+      q.value=c.getAttribute('data-q');q.focus();
+    });
   });
   if(f) f.addEventListener('submit',function(){
     go.disabled=true;go.textContent='만들고 있습니다…';
+    if(sl) sl.textContent='초안을 만들고 있습니다. 잠시 기다려 주세요.';
   });
 })();
 </script>`, { css: CSS + skin(s), desc: s.sub || '' });
@@ -326,7 +318,7 @@ function pageProject(req, res, id, view, msg) {
   const d = db(); const s = d.settings;
   const p = (d.projects || []).find((x) => x.id === Number(id));
   if (!p) {
-    return { notFound: true, body: layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:520px">
+    return { notFound: true, body: layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:var(--wrap-narrow)">
       <div class="card">${empty('그 초안을 찾을 수 없습니다', '주소를 다시 확인해 주세요.')}
       <div class="row" style="justify-content:center"><a class="btn btn-ghost" href="/">처음으로</a></div></div>
     </div></main>`, { css: CSS + skin(s) }) };
@@ -338,13 +330,13 @@ function pageProject(req, res, id, view, msg) {
   const isLatest = cur.v === p.versions[p.versions.length - 1].v;
 
   return layout(`${p.title} · ${s.biz_name || ''}`, `
-<main class="section"><div class="wrap">
+<main class="section section-bench"><div class="wrap">
   <div class="row" style="justify-content:space-between;margin-bottom:var(--s4)">
     <a href="/">← ${esc(s.service_name || '처음으로')}</a>
     ${q.perVisitor ? `<span class="quota">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회</span>` : ''}
   </div>
 
-  <h1 style="font-size:1.6rem;font-weight:var(--fw-black);letter-spacing:-.03em;margin-bottom:var(--s2)">${esc(p.title)}</h1>
+  <h1 style="font-size:var(--text-h2);font-weight:var(--w-bold);letter-spacing:var(--tracking-tight);margin-bottom:var(--s2)">${esc(p.title)}</h1>
   <p class="muted" style="font-size:var(--fs-sm);margin:0 0 var(--s5)">
     ${esc(p.prompt)}${cur.model ? ` · ${esc(cur.model)}` : ''}</p>
 
@@ -432,14 +424,14 @@ function pageProject(req, res, id, view, msg) {
 function pageExport(id) {
   const d = db(); const s = d.settings;
   const p = (d.projects || []).find((x) => x.id === Number(id));
-  if (!p) return { notFound: true, body: layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:520px">
+  if (!p) return { notFound: true, body: layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:var(--wrap-narrow)">
     <div class="card">${empty('그 초안을 찾을 수 없습니다', '주소를 다시 확인해 주세요.')}</div></div></main>`,
   { css: CSS + skin(s) }) };
   const v = p.versions[p.versions.length - 1];
 
-  return layout('어디에 올리나요', `<main class="section"><div class="wrap" style="max-width:680px">
+  return layout('어디에 올리나요', `<main class="section section-bench"><div class="wrap" style="max-width:var(--wrap-export)">
     <p><a href="/p/${p.id}">← ${esc(p.title)}</a></p>
-    <h1 style="font-size:1.6rem;font-weight:var(--fw-black);letter-spacing:-.03em;margin:var(--s3) 0 var(--s5)">
+    <h1 style="font-size:var(--text-h2);font-weight:var(--w-bold);letter-spacing:var(--tracking-tight);margin:var(--s3) 0 var(--s5)">
       만든 걸 실제로 띄우려면</h1>
 
     <div class="card">
@@ -487,6 +479,7 @@ function pageAdmin() {
   <div class="card">
     <h2 class="card-title">만들어진 초안 <span class="muted num" style="font-weight:var(--fw-normal)">${list.length}</span></h2>
     ${list.length ? `<div class="tablewrap"><table>
+      <caption class="sr-only">만들어진 초안</caption>
       <tr><th>제목</th><th>요청</th><th>버전</th><th>만든 사람</th><th>마지막</th><th></th></tr>
       ${list.map((p) => `<tr>
         <td><a class="lead-name" href="/p/${p.id}" target="_blank" rel="noopener">${esc(p.title)}</a>
@@ -515,7 +508,7 @@ function pageUsage() {
 
   return adminPage('사용량', `
   <div class="kpis">
-    <div class="kpi kpi-hot"><div class="kpi-n">${totalToday}${dayCap ? `<span class="muted" style="font-size:1rem"> /${dayCap}</span>` : ''}</div>
+    <div class="kpi kpi-hot"><div class="kpi-n">${totalToday}${dayCap ? `<span class="muted" style="font-size:var(--text-body)"> /${dayCap}</span>` : ''}</div>
       <div class="kpi-l">오늘 만든 수</div></div>
     <div class="kpi"><div class="kpi-n">${Object.values(usage).reduce((a, b) => a + b, 0)}</div>
       <div class="kpi-l">전체 누적</div></div>
@@ -542,6 +535,7 @@ function pageUsage() {
     <p class="hint" style="margin:0 0 var(--s4)">쿠키로 셉니다. 쿠키를 지우면 다시 셉니다 —
       그래서 하루 전체 한도를 함께 두는 것이 실제 방어선입니다.</p>
     ${visitors.length ? `<div class="tablewrap"><table>
+      <caption class="sr-only">많이 만든 사람</caption>
       <tr><th>방문자</th><th>만든 수</th><th>남은 횟수</th></tr>
       ${visitors.map(([v, n]) => `<tr><td>${esc(v.slice(0, 8))}</td><td class="num">${n}</td>
         <td class="num">${Number(s.limit_per_visitor) ? Math.max(0, Number(s.limit_per_visitor) - n) : '∞'}</td></tr>`).join('')}
@@ -557,6 +551,7 @@ function pageUsage() {
     <h2 class="card-title">남긴 연락처 <span class="muted num" style="font-weight:var(--fw-normal)">${(d.leads || []).length}</span></h2>
     <p class="hint" style="margin:0 0 var(--s4)">초안을 보고 "실제로 만들고 싶다"며 연락처를 남긴 사람들입니다.</p>
     ${(d.leads || []).length ? `<div class="tablewrap"><table>
+      <caption class="sr-only">남긴 연락처</caption>
       <tr><th>연락처</th><th>본 초안</th><th>시각</th></tr>
       ${[...d.leads].reverse().slice(0, 30).map((l) => `<tr>
         <td class="lead-name">${esc(l.contact)}</td>
@@ -709,8 +704,8 @@ function pageAi(msg, err) {
 function pageLogin(err) {
   const s = db().settings;
   const first = s.admin_pw_firstshow;
-  return layout('관리자 로그인', `<main class="section"><div class="wrap" style="max-width:420px">
-    <h1 class="card-title" style="text-align:center;font-size:1.6rem;margin-bottom:var(--s6)">관리자 로그인</h1>
+  return layout('관리자 로그인', `<main class="section section-bench"><div class="wrap" style="max-width:var(--wrap-login)">
+    <h1 class="card-title" style="text-align:center;font-size:var(--text-h2);margin-bottom:var(--s6)">관리자 로그인</h1>
     <div class="card">
       ${first ? `<div class="note note-warn" style="margin-bottom:var(--s5)">
         <strong>최초 접속 안내</strong><br>비밀번호 <strong class="num">${esc(first)}</strong><br>
@@ -970,13 +965,13 @@ const server = http.createServer(async (req, res) => {
       } finally { building -= 1; }
     }
 
-    return html(res, layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:520px">
+    return html(res, layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:var(--wrap-narrow)">
       <div class="card">${empty('그런 페이지는 없습니다', '주소를 다시 확인해 주세요.')}
       <div class="row" style="justify-content:center"><a class="btn btn-ghost" href="/">처음으로</a></div></div>
     </div></main>`, { css: CSS + skin(d.settings) }), 404);
   } catch (e) {
     console.error('[vibe] 처리 실패:', e && e.stack ? e.stack : e);
-    return html(res, layout('오류', `<main class="section"><div class="wrap" style="max-width:520px">
+    return html(res, layout('오류', `<main class="section"><div class="wrap" style="max-width:var(--wrap-narrow)">
       <div class="note note-stop"><strong>처리 중 문제가 생겼습니다.</strong> 잠시 뒤 다시 시도해 주세요.</div>
     </div></main>`, { css: CSS }), 500);
   }
