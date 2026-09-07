@@ -184,7 +184,7 @@ main.section.section-bench>.wrap{display:block}
 body.pub .topbar{padding:var(--spacing-24) 0;border-bottom:1px solid var(--line);background:var(--bg)}
 .skip{position:absolute;left:var(--s4);top:-60px;z-index:60;background:var(--paper);
   color:var(--ink);padding:0 var(--s4);border-radius:var(--r);font-size:var(--fs-sm);
-  min-height:44px;display:inline-flex;align-items:center}
+  min-height:var(--touch-target-min);display:inline-flex;align-items:center}
 .skip:focus{top:var(--s4);text-decoration:none}
 .sitefoot{margin-top:auto;padding:var(--s6) 0 var(--s8);color:var(--ink-3);font-size:var(--fs-xs)}
 .to-top{display:inline-block;margin-top:var(--s2);font-size:var(--fs-xs);
@@ -195,9 +195,6 @@ body.pub .topbar{padding:var(--spacing-24) 0;border-bottom:1px solid var(--line)
 .ghostlink{display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;
   color:var(--ink-on-blue);font-size:var(--fs-sm);font-weight:var(--w-medium);letter-spacing:-.024em}
 .ghostlink:hover{text-decoration:underline}
-
-/* 인라인 강조 */
-.hl{color:var(--color-signal-yellow)}
 
 /* AI 상태 */
 .statusline{margin-top:var(--s2);font-size:var(--fs-xs);color:var(--ink-3);letter-spacing:-.02em;display:block}
@@ -249,16 +246,16 @@ function pageHome(req, res, msg, err) {
 <main class="section"><div class="wrap">
   <div class="row" style="justify-content:space-between;margin-bottom:var(--s5)">
     <nav aria-label="주요"><p class="eyebrow">${esc(s.biz_name || '')}</p></nav>
-    ${q.perVisitor ? `<span class="quota">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회</span>` : ''}
+    ${q.perVisitor ? `<p class="quota rise" style="--i:2">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회<svg class="pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg></p>` : ''}
   </div>
 
-  <h1 class="vh-t">${esc(s.headline || '한 줄만 적으면 초안이 나옵니다')}</h1>
-  <p class="lede vh-s">${esc(s.sub || '')}</p>
+  <h1 class="vh-t rise">${esc(s.headline || '한 줄만 적으면 초안이 나옵니다')}</h1>
+  <p class="lede vh-s rise" style="--i:1">${esc(s.sub || '')}</p>
 
   ${msg ? `<div class="note note-ok" style="margin-top:var(--s5)">${esc(msg)}</div>` : ''}
   ${err ? `<div class="note note-stop" style="margin-top:var(--s5)">${esc(err)}</div>` : ''}
 
-  <div class="ask" style="margin-top:var(--s6)">
+  <div class="ask rise" style="--i:3;margin-top:var(--s6)">
     ${q.allowed ? `<form method="POST" action="/build" id="f">
       <div class="field"><label for="q">무엇을 만들까요?</label>
         <textarea id="q" name="prompt" required maxlength="600" rows="3"
@@ -704,7 +701,7 @@ function pageAi(msg, err) {
 function pageLogin(err) {
   const s = db().settings;
   const first = s.admin_pw_firstshow;
-  return layout('관리자 로그인', `<main class="section section-bench"><div class="wrap" style="max-width:var(--wrap-login)">
+  return layout('관리자 로그인', `<main class="section section-bench section-form"><div class="wrap" style="max-width:var(--wrap-login)">
     <h1 class="card-title" style="text-align:center;font-size:var(--text-h2);margin-bottom:var(--s6)">관리자 로그인</h1>
     <div class="card">
       ${first ? `<div class="note note-warn" style="margin-bottom:var(--s5)">
