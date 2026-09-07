@@ -413,8 +413,11 @@ function pageProject(req, res, id, view, msg) {
     </div>
   </div>
 
+</div></main>
+<footer class="sitefoot"><div class="wrap">
   <p class="foot">${esc(s.footer_note || '')}</p>
-</div></main>`, { css: CSS + skin(s) });
+  <a class="to-top" href="#main">맨 위로 ↑</a>
+</div></footer>`, { css: CSS + skin(s) });
 }
 
 /* ── 공개 화면: 내보내기 안내 ───────────────────────────── */
@@ -462,7 +465,11 @@ function pageExport(id) {
         <a class="btn btn-primary" href="mailto:${esc(s.contact)}?subject=${encodeURIComponent(p.title + ' 초안 문의')}">문의하기</a>
       </div>
     </div>` : ''}
-  </div></main>`, { css: CSS + skin(s) });
+  </div></main>
+<footer class="sitefoot"><div class="wrap">
+  <p class="foot">${esc(s.footer_note || '')}</p>
+  <a class="to-top" href="#main">맨 위로 ↑</a>
+</div></footer>`, { css: CSS + skin(s) });
 }
 
 /* ── 관리자 ─────────────────────────────────────────────── */
