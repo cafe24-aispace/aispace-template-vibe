@@ -174,7 +174,7 @@ main.section.section-bench>.wrap{display:block}
 .ver.now{border-color:var(--edge);background:var(--wash)}
 .ver-n{font-weight:var(--w-bold);font-variant-numeric:tabular-nums;min-width:26px}
 .ver-txt{overflow:hidden;min-width:0}
-.ver-p{font-size:var(--fs-sm);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ver-p{font-size:var(--fs-sm);color:var(--ink-2)}
 .ver-t{font-size:var(--fs-xs);color:var(--ink-3)}
 
 /* 공개 레이아웃 프레임 */
