@@ -165,7 +165,8 @@ main.section.section-bench>.wrap{display:block}
 .bench-grid{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);
   gap:var(--s5);align-items:start}
 @media(max-width:920px){.bench-grid{grid-template-columns:1fr}.bench-main{order:-1}}
-.bench-side{position:sticky;top:var(--s5)}
+.bench-side{position:sticky;top:var(--s5);align-self:start}
+.bench-side .card{overflow:hidden}
 .bench-side .card+.card{margin-top:var(--s5)}
 @media(max-width:920px){.bench-side{position:static}}
 
