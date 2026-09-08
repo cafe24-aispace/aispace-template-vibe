@@ -165,9 +165,9 @@ main.section.section-bench>.wrap{display:block}
 .bench-grid{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);
   gap:var(--s5);align-items:start}
 @media(max-width:920px){.bench-grid{grid-template-columns:1fr}.bench-main{order:-1}}
-.bench-side{position:sticky;top:var(--s5);max-height:calc(100vh - var(--s5) * 2);overflow-y:auto}
+.bench-side{position:sticky;top:var(--s5)}
 .bench-side .card+.card{margin-top:var(--s5)}
-@media(max-width:920px){.bench-side{position:static;max-height:none;overflow-y:visible}}
+@media(max-width:920px){.bench-side{position:static}}
 
 .vers{display:grid;gap:var(--s2)}
 .ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4)}
@@ -361,7 +361,7 @@ function pageProject(req, res, id, view, msg) {
       href="/p/${p.id}?v=${v.v}">
       <span class="ver-thumb" aria-hidden="true"></span>
       <span class="ver-txt"><b>v${v.v}${v.v === cur.v ? ' · 보는 중' : ''}</b>
-        <span class="ver-p">${esc((v.prompt || '').slice(0, 42))}</span>
+        <span class="ver-p">${esc(v.prompt || '')}</span>
         <span class="ver-t">${esc(String(v.at).slice(5, 16).replace('T', ' '))}</span></span>
     </a>`).join('')}</div>
     <p class="hint" style="margin-top:var(--s3)">누르면 그 버전으로 되돌아가 봅니다 — 지워지는 버전은 없습니다.</p>
