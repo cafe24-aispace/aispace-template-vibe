@@ -174,8 +174,8 @@ main.section.section-bench>.wrap{display:block}
 .ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4)}
 .ver.now{border-color:var(--edge);background:var(--wash)}
 .ver-n{font-weight:var(--w-bold);font-variant-numeric:tabular-nums;min-width:26px}
-.ver-txt{overflow:hidden;min-width:0}
-.ver-p{font-size:var(--fs-sm);color:var(--ink-2);white-space:normal;overflow:visible;text-overflow:clip}
+.ver-txt{overflow:hidden;min-width:0;flex:1}
+.bench-side .ver-p{font-size:var(--fs-sm);color:var(--ink-2);white-space:normal;overflow:visible;text-overflow:clip}
 .ver-t{font-size:var(--fs-xs);color:var(--ink-3)}
 
 /* 공개 레이아웃 프레임 */
