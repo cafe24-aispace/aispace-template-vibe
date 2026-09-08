@@ -163,7 +163,7 @@ main.section.section-bench>.wrap{display:block}
 
 /* 프롬프트 ↔ 미리보기 2분할 — 작업대 */
 .bench-grid{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);
-  gap:var(--s5);align-items:start}
+  gap:var(--s5);align-items:start;min-height:100vh}
 @media(max-width:920px){.bench-grid{grid-template-columns:1fr}.bench-main{order:-1}}
 .bench-side{position:sticky;top:var(--s5);align-self:start}
 .bench-side .card{overflow:hidden}
