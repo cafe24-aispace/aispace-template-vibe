@@ -168,7 +168,7 @@ main.section.section-bench>.wrap{display:block}
 .bench-side{position:sticky;top:var(--s5);align-self:start}
 .bench-side .card{overflow:hidden}
 .bench-side .card+.card{margin-top:var(--s5)}
-@media(max-width:920px){.bench-side{position:static}}
+@media(max-width:640px){.bench-side{position:static}}
 
 .vers{display:grid;gap:var(--s2)}
 .ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4)}
