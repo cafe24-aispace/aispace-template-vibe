@@ -22,6 +22,7 @@ const orders = require('./lib/orders');
 const pages = require('./lib/pages');
 const adm = require('./lib/admin');
 const manage = require('./lib/manage');
+const collect = require('./lib/collect');
 const writer = require('./lib/writer');
 const upload = require('./lib/upload');
 const { render, page } = require('./lib/render');
@@ -50,14 +51,7 @@ const privacy = require('./lib/privacy').create({
       where: '시안을 고친 뒤 여는 의뢰 화면',
       consent: true,
       at: 'created_at',
-      items: () => [
-        { label: '이름', required: true },
-        { label: '연락처', required: true },
-        ...db().asks.map((f) => ({ label: f.label, required: f.required })),
-        { label: '원하는 날' },
-        { label: '하고 싶은 말' },
-        { label: '시안에 적은 글과 올린 사진', required: true },
-      ],
+      items: () => collect.order(db().asks),
       get purpose() {
         return kindOf().purpose;
       },

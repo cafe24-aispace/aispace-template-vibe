@@ -1,6 +1,6 @@
 {
   "name": "aispace-template-vibe",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "미니 빌더 - 카페24 AI SPACE 템플릿",
   "main": "server.js",

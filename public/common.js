@@ -115,6 +115,7 @@
       if (p) p.checked = true;
       document.getElementById('purpose').value = k.dataset.purpose;
       document.getElementById('keep').value = k.dataset.keep;
+      document.getElementById('items').textContent = k.dataset.items;
     });
   });
 })();
