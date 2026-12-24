@@ -1,9 +1,10 @@
 {
-  "name": "template-vibe",
+  "name": "aispace-template-vibe",
   "version": "1.0.0",
   "private": true,
   "description": "미니 빌더 - 카페24 AI SPACE 템플릿",
   "main": "server.js",
+  "repository": { "type": "git", "url": "git+https://github.com/cafe24-aispace/aispace-template-vibe.git" },
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=20" }
 }

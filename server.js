@@ -1,955 +1,587 @@
 /**
- * 미니 빌더 — 카페24 AI SPACE 템플릿
+ * 미니 빌더. 카페24 AI SPACE 템플릿이다. 고객이 홈페이지 시안을 직접 만들어 보고 그대로 의뢰한다.
  *
- * 포지셔닝: 제작사·에이전시가 **자기 고객에게** 주는 도구다.
- *   "랜딩 초안을 직접 만들어 보세요" 를 자기 브랜드로 제공한다.
- *   AI SPACE 본체와 경쟁하지 않고 그 위에 얹힌다.
+ *   lib/compose.js   답을 시안 세 가지로 바꾸는 엔진      lib/trades/      업종별 글과 사진
+ *   lib/looks.js     색, 글꼴, 생김새                    lib/sections.js  구역과 배치, 값 다듬기
+ *   lib/render.js    시안을 HTML 로 그리기(모양은 render-css.js)
+ *   lib/drafts.js    시안 만들기, 저장, 의견             lib/orders.js    의뢰의 규칙
+ *   lib/pages.js     고객 화면                          lib/admin.js     관리 화면
+ *   lib/manage.js    관리 요청 처리                     lib/seed.js      예시와 세 가지 구성
+ *   public/          make.js 질문, edit.js 고치기, frame.js 고치기 창 안, common.js 함께 쓰는 동작
  *
- * 설계 원칙(T0)
- *   · 필수 환경변수 0개. 키가 없으면 준비된 예시로 흐름을 끝까지 체험한다
- *   · 의존성 0개(Node 20 내장 모듈만)
- *   · 최초 기동 시 스스로 시드 — 초안 3개가 이미 들어 있다
- *   · 설정은 환경변수가 아니라 관리자 화면에서 바꾼다
- *
- * 시그니처: 남은 만들기 횟수.
- *   첫 화면(게이지) → 한도에 걸렸을 때 → 관리자 사용량
- *   같은 숫자가 세 화면을 관통한다.
- *
- * 보안 — 이 앱은 AI가 만든 HTML을 저장하고 렌더한다. 방어를 두 겹으로 둔다.
- *   1겹 lib/sanitize.js  저장 시점에 스크립트·외부 자원을 걷어낸다
- *   2겹 이 파일의 serveArtifact()  응답에 CSP sandbox 를 붙인다
- *   정규식 정화기는 단독으로는 뚫린다. 실제 차단선은 2겹이다.
+ * Node 20 내장 모듈만 쓰고, 반드시 넣어야 하는 환경변수는 없다. 데이터는 /app/user_data 아래 파일 하나에 저장한다.
  */
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const crypto = require('node:crypto');
-const { db, save, nextId, info } = require('./lib/store');
-const { esc, layout, adminLayout, gauge, empty } = require('./lib/html');
-const ai = require('./lib/ai');
-const generate = require('./lib/generate');
-const sanitize = require('./lib/sanitize');
+const { db, save, info } = require('./lib/store');
+const tour = require('./lib/tour');
+const drafts = require('./lib/drafts');
+const orders = require('./lib/orders');
+const pages = require('./lib/pages');
+const adm = require('./lib/admin');
+const manage = require('./lib/manage');
+const writer = require('./lib/writer');
+const upload = require('./lib/upload');
+const { render, page } = require('./lib/render');
+const { compose, cleanAnswers } = require('./lib/compose');
+const { photosIn } = require('./lib/sections');
+const { TRADES } = require('./lib/trades');
+const { KINDS } = require('./lib/seed');
+const H = require('./lib/html');
 
 const PORT = process.env.PORT || 3000;
-const SECRET = crypto.randomBytes(32).toString('hex');
-const MAX_PROJECTS = 200;      /* 저장소가 무한히 커지지 않게 */
-const MAX_VERSIONS = 8;
+const conf = () => db().settings;
+if (!conf().secret) {
+  conf().secret = crypto.randomBytes(32).toString('hex');
+  save();
+} /* 다시 켜져도 로그인이 풀리지 않게 저장해 둔다 */
 
-/* ── HTTP 유틸 ─────────────────────────────────────────── */
-const html = (res, body, code = 200) => {
-  res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(body);
-};
-const json = (res, obj, code = 200) => {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj));
-};
-const redirect = (res, to) => { res.writeHead(302, { Location: to }); res.end(); };
+const kindOf = () => KINDS[db().site.kind] || KINDS.studio;
 
-function readBody(req) {
-  return new Promise((resolve) => {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 2e6) req.destroy(); });
-    req.on('end', () => {
-      const ct = req.headers['content-type'] || '';
-      if (ct.includes('application/json')) { try { return resolve(JSON.parse(raw)); } catch { return resolve({}); } }
-      resolve(Object.fromEntries(new URLSearchParams(raw)));
-    });
-  });
-}
-const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => {
-  const i = c.indexOf('='); return i < 0 ? ['', ''] : [c.slice(0, i).trim(), decodeURIComponent(c.slice(i + 1))];
-}));
-const sign = (v) => crypto.createHmac('sha256', SECRET).update(String(v)).digest('hex').slice(0, 24);
-const isAdmin = (req) => { const c = cookies(req); return Boolean(c.sid) && c.sid === 'ok.' + sign('ok'); };
+/* ── 개인정보: 의뢰할 때만 이름과 연락처를 받는다 ── */
+const privacy = require('./lib/privacy').create({
+  admin: (title, body, active) => H.admin(title, body, active),
+  forms: [
+    {
+      id: 'order',
+      name: '시안 의뢰',
+      where: '시안을 고친 뒤 여는 의뢰 화면',
+      consent: true,
+      at: 'created_at',
+      items: () => [
+        { label: '이름', required: true },
+        { label: '연락처', required: true },
+        ...db().asks.map((f) => ({ label: f.label, required: f.required })),
+        { label: '원하는 날' },
+        { label: '하고 싶은 말' },
+        { label: '시안에 적은 글과 올린 사진', required: true },
+      ],
+      get purpose() {
+        return kindOf().purpose;
+      },
+      get keep() {
+        return kindOf().keep;
+      },
+      get refuse() {
+        return `시안은 만들 수 있지만 ${H.josa(db().site.word, '은', '는')} 할 수 없습니다`;
+      },
+      rows: () => db().orders.filter((o) => !o.sample),
+      drop: orders.drop,
+    },
+  ],
+  ai: {
+    on: writer.on,
+    model: writer.model,
+    router: writer.router,
+    visitor: true,
+    sends: '고객이 [AI로 다시 쓰기]를 누르면 그 구역의 글과 고객이 적은 설명이',
+  },
+  facts: [
+    '시안과 의뢰는 이 앱이 올라간 AI SPACE 공간의 데이터 파일에 저장합니다. 올린 사진도 같은 곳에 둡니다.',
+    '시안을 만들면 만든 시안을 이어서 고칠 수 있게 쿠키 하나(v)를 1년 동안 둡니다. 이 값으로 누구인지 알 수는 없습니다.',
+    '한 곳에서 지나치게 많이 만드는 것을 막으려고 접속 주소(IP)로 횟수를 셉니다. 이 횟수는 파일에 적지 않고 앱이 다시 켜지면 사라집니다.',
+    '글꼴은 jsDelivr 와 Google Fonts 에서 불러옵니다. 이때 방문자의 접속 정보가 그 서비스에 전달됩니다.',
+    'AI 로 다시 쓰기에는 그 구역의 글과 고객이 적은 설명만 보냅니다. 의뢰할 때 적는 이름과 연락처는 보내지 않습니다.',
+  ],
+});
+pages.use(privacy);
+adm.use(privacy);
 
-function checkPassword(input) {
-  const s = db().settings;
-  if (!s.admin_pw_hash) return false;
-  const h = crypto.scryptSync(input, s.admin_pw_salt, 32).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(s.admin_pw_hash));
-}
-
-/* ── 방문자 식별 ────────────────────────────────────────
-   쿠키로 센다. 쿠키는 지울 수 있으니 이것만으로는 한도가 새어 나간다.
-   그래서 하루 전체 한도를 함께 둔다 — 그쪽이 크레딧을 실제로 지킨다. */
-function visitorOf(req, res) {
-  const c = cookies(req);
-  if (c.vid && c.vid.includes('.')) {
-    const [id, sig] = c.vid.split('.');
-    if (sign(id) === sig) return id;
-  }
-  const id = crypto.randomBytes(8).toString('base64url');
-  const prev = res.getHeader('Set-Cookie');
-  const cookie = `vid=${id}.${sign(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=7776000`;
-  res.setHeader('Set-Cookie', prev ? [].concat(prev, cookie) : cookie);
-  return id;
-}
-
-const today = () => new Date().toISOString().slice(0, 10);
-
-/** 지금 만들 수 있나 */
-function quota(vid) {
-  const d = db(); const s = d.settings;
-  const perVisitor = Math.max(0, Number(s.limit_per_visitor) || 0);
-  const perDay = Math.max(0, Number(s.limit_daily_total) || 0);
-  const used = (d.visitors || {})[vid] || 0;
-  const usedToday = (d.usage || {})[today()] || 0;
-  const left = perVisitor ? Math.max(0, perVisitor - used) : Infinity;
-  const dayLeft = perDay ? Math.max(0, perDay - usedToday) : Infinity;
-  return {
-    perVisitor, perDay, used, usedToday,
-    left, dayLeft,
-    allowed: left > 0 && dayLeft > 0,
-    reason: left <= 0 ? 'visitor' : dayLeft <= 0 ? 'daily' : null,
-  };
-}
-function consume(vid) {
-  const d = db();
-  d.visitors = d.visitors || {}; d.usage = d.usage || {};
-  d.visitors[vid] = (d.visitors[vid] || 0) + 1;
-  d.usage[today()] = (d.usage[today()] || 0) + 1;
-  /* 오래된 날짜는 버린다 — 저장소가 계속 커지지 않게 */
-  const keep = Object.keys(d.usage).sort().slice(-60);
-  d.usage = Object.fromEntries(keep.map((k) => [k, d.usage[k]]));
-}
-
-/* ── 화면 공통 ─────────────────────────────────────────── */
-const NAV = [['/admin', '초안'], ['/admin/usage', '사용량'], ['/admin/brand', '브랜드'],
-  ['/admin/limits', '한도'], ['/admin/ai', 'AI 설정']];
-const adminPage = (t, b, a) => adminLayout(t, b, a, { nav: NAV, brand: db().settings.biz_name || '빌더', css: CSS });
-
-/** 방문자용 스타일. 강조색만 설정에서 바꾼다 — 나머지는 고정이다. */
-const skin = (s) => (s.brand_accent && /^#[0-9a-f]{3,8}$/i.test(s.brand_accent)
-  ? `:root{--accent:${s.brand_accent}}` : '');
-
-const CSS = `
-/* 시그니처 — 남은 횟수. 방문자가 가장 먼저 보는 숫자. */
-.quota{display:inline-flex;align-items:baseline;gap:var(--s2);padding:var(--s2) var(--s4);
-  border-radius:999px;background:var(--wash);border:1px solid var(--edge);
-  font-size:var(--fs-sm);font-weight:650;color:var(--accent)}
-.quota b{font-size:1.15rem;font-weight:800;font-variant-numeric:tabular-nums}
-
-.ask{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-lg);
-  padding:var(--s6);box-shadow:var(--shadow)}
-.ask textarea{min-height:104px;font-size:1.02rem;line-height:1.6}
-.chips{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
-.chip{display:inline-flex;align-items:center;min-height:38px;padding:0 var(--s4);
-  border:1px solid var(--line);border-radius:999px;background:var(--paper);
-  font:inherit;font-size:var(--fs-sm);color:var(--ink-2);cursor:pointer}
-.chip:hover{border-color:var(--edge);background:var(--wash);color:var(--accent)}
-
-/* 초안 목록 */
-.drafts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s5)}
-.draft{display:block;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);
-  overflow:hidden;transition:border-color .15s ease}
-.draft:hover{text-decoration:none;border-color:var(--edge)}
-.draft-fig{aspect-ratio:16/10;background:var(--line-2);position:relative;overflow:hidden}
-.draft-fig iframe{position:absolute;inset:0;width:200%;height:200%;border:0;
-  transform:scale(.5);transform-origin:0 0;pointer-events:none}
-.draft-body{padding:var(--s4) var(--s5) var(--s5)}
-.draft-body h3{font-size:var(--fs-h3);font-weight:700;color:var(--ink);margin-bottom:2px}
-.draft-meta{font-size:var(--fs-xs);color:var(--ink-3)}
-
-/* 미리보기 — 액자처럼. 이 안이 생성물이라는 게 눈에 보여야 한다. */
-.stage{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
-.stage-bar{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
-  border-bottom:1px solid var(--line);background:var(--line-2);flex-wrap:wrap}
-.dots{display:flex;gap:5px}
-.dots i{width:9px;height:9px;border-radius:999px;background:var(--line);display:block}
-.stage-url{flex:1;min-width:120px;font-size:var(--fs-xs);color:var(--ink-3);
-  background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:3px var(--s3);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stage-frame{width:100%;height:min(72vh,760px);border:0;display:block;background:#fff}
-.stage-frame.narrow{max-width:390px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
-
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--fs-xs);
-  line-height:1.7;background:var(--ink);color:#e8eaf0;border-radius:var(--r);padding:var(--s5);
-  overflow:auto;max-height:520px;white-space:pre;tab-size:2}
-
-/* 프롬프트 ↔ 미리보기 2분할 — 작업대 */
-.bench-grid{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);
-  gap:var(--s5);align-items:start}
-@media(max-width:920px){.bench-grid{grid-template-columns:1fr}.bench-main{order:-1}}
-.bench-side .card+.card{margin-top:var(--s5)}
-
-.vers{display:grid;gap:var(--s2)}
-.ver{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);
-  border:1px solid var(--line);border-radius:var(--r);background:var(--paper);flex-wrap:wrap}
-.ver.now{border-color:var(--edge);background:var(--wash)}
-.ver-n{font-weight:800;font-variant-numeric:tabular-nums;min-width:26px}
-.ver-p{flex:1;min-width:140px;font-size:var(--fs-sm);color:var(--ink-2)}
-.ver-t{font-size:var(--fs-xs);color:var(--ink-3)}
-`;
-
-/* ── 생성물 서빙 — 2겹 방어의 실제 차단선 ─────────────────
-   CSP 의 sandbox 는 이 응답을 고유한 격리 출처로 취급한다. 스크립트가 남아
-   있어도 실행되지 않고, 우리 쿠키에도 접근할 수 없다. default-src 'none' 으로
-   외부 요청도 전부 막는다. iframe 안에서든 새 창에서든 같이 적용된다. */
-function serveArtifact(res, htmlBody) {
-  res.writeHead(200, {
+/* ── 응답 ── */
+/* 이 앱의 파일에서 온 스크립트만 실행한다. 글에 태그가 섞여 들어와도 움직이지 않는다 */
+const FONTS = 'https://cdn.jsdelivr.net https://fonts.gstatic.com';
+const STYLES = "'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com";
+const CSP = `default-src 'self'; script-src 'self'; style-src 'self' ${STYLES}; font-src ${FONTS}; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'`;
+/* 시안을 보여 주는 문서. 스크립트를 하나도 허용하지 않고, 이 앱의 쿠키와 저장소에 닿지 못하게 한다 */
+const CSP_VIEW = `sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src ${STYLES}; font-src ${FONTS}; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`;
+/* 고치기 창 안쪽. frame.js 하나만 돌고, 여기서도 이 앱의 쿠키와 저장소에는 닿지 못한다 */
+const CSP_FRAME = `sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src ${STYLES}; font-src ${FONTS}; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`;
+const html = (res, body, code = 200, more = {}) => {
+  res.writeHead(code, {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': [
-      'sandbox',
-      "default-src 'none'",
-      "style-src 'unsafe-inline'",
-      "img-src data:",
-      "font-src data:",
-      "base-uri 'none'",
-      "form-action 'none'",
-      "frame-ancestors 'self'",
-    ].join('; '),
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
-    'X-Robots-Tag': 'noindex, nofollow',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': CSP,
+    'Referrer-Policy': 'same-origin',
+    'Cache-Control': 'no-store',
+    ...more,
+  });
+  res.end(body);
+};
+const view = (res, doc) => html(res, page(doc), 200, { 'Content-Security-Policy': CSP_VIEW });
+const json = (res, o, code = 200) => {
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
   });
-  res.end(htmlBody);
-}
+  res.end(JSON.stringify(o));
+};
+const go = (res, to, headers = {}) => {
+  res.writeHead(303, { Location: to, ...headers });
+  res.end();
+};
+const lost = (res, title = '없는 화면입니다', text) => html(res, pages.lost(title, text), 404);
 
-/* ── 공개 화면: 첫 화면 ─────────────────────────────────── */
-const EXAMPLES = [
-  '동네 빵집 랜딩 페이지. 매일 아침 6시에 굽는다는 걸 강조하고 싶어.',
-  '요가 스튜디오 첫 수업 신청 페이지',
-  '2인 디자인 스튜디오 소개 페이지',
-  '프리랜서 명함 페이지. 링크 네 개랑 연락처.',
-];
-
-function pageHome(req, res, msg, err) {
-  const d = db(); const s = d.settings;
-  const vid = visitorOf(req, res);
-  const q = quota(vid);
-  const mine = (d.projects || []).filter((p) => p.vid === vid || p.sample)
-    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 6);
-
-  return layout(`${s.service_name || '초안 만들기'} · ${s.biz_name || ''}`, `
-<main class="section"><div class="wrap">
-  <div class="row" style="justify-content:space-between;margin-bottom:var(--s5)">
-    <p class="eyebrow">${esc(s.biz_name || '')}</p>
-    ${q.perVisitor ? `<span class="quota">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회</span>` : ''}
-  </div>
-
-  <h1 class="vh-t">${esc(s.headline || '한 줄만 적으면 초안이 나옵니다')}</h1>
-  <p class="lede vh-s">${esc(s.sub || '')}</p>
-
-  ${msg ? `<div class="note note-ok" style="margin-top:var(--s5)">${esc(msg)}</div>` : ''}
-  ${err ? `<div class="note note-stop" style="margin-top:var(--s5)">${esc(err)}</div>` : ''}
-
-  <div class="ask" style="margin-top:var(--s6)">
-    ${q.allowed ? `<form method="POST" action="/build" id="f">
-      <div class="field"><label for="q">무엇을 만들까요?</label>
-        <textarea id="q" name="prompt" required maxlength="600" rows="3"
-          placeholder="예: 동네 빵집 랜딩 페이지. 매일 아침 6시에 굽는다는 걸 강조하고 싶어."></textarea></div>
-      <div class="chips">${EXAMPLES.map((x) =>
-    `<button class="chip" type="button" data-q="${esc(x)}">${esc(x.length > 24 ? x.slice(0, 24) + '…' : x)}</button>`).join('')}</div>
-      <div class="row" style="margin-top:var(--s5)">
-        <button class="btn btn-primary" type="submit" id="go">초안 만들기</button>
-        <span class="hint">40초에서 1분쯤 걸립니다. 창을 닫지 말고 기다려 주세요.</span>
-      </div>
-    </form>` : `<div class="note note-warn" style="margin:0">
-      <strong>${q.reason === 'daily' ? '오늘 만들 수 있는 횟수를 다 썼습니다.' : esc(s.limit_msg || '체험 횟수를 다 썼습니다.')}</strong>
-      ${q.reason === 'daily' ? ' 내일 다시 시도해 주세요.' : ''}
-      ${s.contact ? `<br>문의: <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>` : ''}
-    </div>`}
-  </div>
-
-  ${mine.length ? `<div class="section">
-    <h2 class="card-title">${(d.projects || []).some((p) => p.vid === vid) ? '내가 만든 것' : '이런 걸 만들 수 있습니다'}</h2>
-    <div class="drafts">${mine.map((p) => {
-    const v = p.versions[p.versions.length - 1];
-    return `<a class="draft" href="/p/${p.id}">
-      <div class="draft-fig"><iframe src="/view/${p.id}/${v.v}" title="${esc(p.title)} 미리보기"
-        sandbox loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
-      <div class="draft-body"><h3>${esc(p.title)}</h3>
-        <div class="draft-meta">${esc(p.label || '초안')} · 버전 ${p.versions.length}개${p.sample ? ' · 예시' : ''}</div></div>
-    </a>`;
-  }).join('')}</div>
-  </div>` : ''}
-
-  <p class="foot">${esc(s.footer_note || '')}
-    ${s.contact ? ` · <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>` : ''}</p>
-</div></main>
-<script>
-/* 예시 칩을 누르면 입력창을 채운다. 없어도 직접 적으면 그대로 동작한다. */
-(function(){
-  var q=document.getElementById('q'),f=document.getElementById('f'),go=document.getElementById('go');
-  document.querySelectorAll('.chip').forEach(function(c){
-    c.addEventListener('click',function(){q.value=c.getAttribute('data-q');q.focus();});
+/* ── 요청 ── */
+const readRaw = (req, max) =>
+  new Promise((resolve, reject) => {
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', (c) => {
+      raw += c;
+      if (raw.length > max) {
+        req.destroy();
+        reject(new Error('요청이 너무 큽니다'));
+      }
+    });
+    req.on('end', () => resolve(raw));
+    req.on('error', reject);
   });
-  if(f) f.addEventListener('submit',function(){
-    go.disabled=true;go.textContent='만들고 있습니다…';
-  });
-})();
-</script>`, { css: CSS + skin(s), desc: s.sub || '' });
+/** 양식 하나. 같은 이름이 여러 번 오는 칸은 $ 에서 모두 꺼낸다 */
+async function readForm(req) {
+  const p = new URLSearchParams(await readRaw(req, 2e5));
+  return Object.assign(Object.fromEntries(p), { $: p });
 }
-
-/* ── 공개 화면: 초안 하나 ───────────────────────────────── */
-function pageProject(req, res, id, view, msg) {
-  const d = db(); const s = d.settings;
-  const p = (d.projects || []).find((x) => x.id === Number(id));
-  if (!p) {
-    return { notFound: true, body: layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:520px">
-      <div class="card">${empty('그 초안을 찾을 수 없습니다', '주소를 다시 확인해 주세요.')}
-      <div class="row" style="justify-content:center"><a class="btn btn-ghost" href="/">처음으로</a></div></div>
-    </div></main>`, { css: CSS + skin(s) }) };
-  }
-  const vid = visitorOf(req, res);
-  const q = quota(vid);
-  const wantV = Number(view) || p.versions[p.versions.length - 1].v;
-  const cur = p.versions.find((x) => x.v === wantV) || p.versions[p.versions.length - 1];
-  const isLatest = cur.v === p.versions[p.versions.length - 1].v;
-
-  return layout(`${p.title} · ${s.biz_name || ''}`, `
-<main class="section"><div class="wrap">
-  <div class="row" style="justify-content:space-between;margin-bottom:var(--s4)">
-    <a href="/">← ${esc(s.service_name || '처음으로')}</a>
-    ${q.perVisitor ? `<span class="quota">남은 만들기 <b>${q.left === Infinity ? '∞' : q.left}</b>회</span>` : ''}
-  </div>
-
-  <h1 style="font-size:1.6rem;font-weight:800;letter-spacing:-.03em;margin-bottom:var(--s2)">${esc(p.title)}</h1>
-  <p class="muted" style="font-size:var(--fs-sm);margin:0 0 var(--s5)">
-    ${esc(p.prompt)}${cur.model ? ` · ${esc(cur.model)}` : ''}</p>
-
-  ${cur.removed && cur.removed.length ? `<div class="note note-warn" style="margin-bottom:var(--s5)">
-    <strong>안전하게 만들려고 일부를 걷어냈습니다.</strong>
-    ${esc(cur.removed.join(' · '))}<br>
-    <span class="hint">이 도구는 자바스크립트와 외부 자원이 없는 한 장짜리 페이지만 만듭니다.</span></div>` : ''}
-
-  <div class="bench-grid">
-  <div class="bench-side">
-  ${q.allowed ? `<div class="card">
-    <h2 class="card-title">고칠 곳을 말해 주세요</h2>
-    <form method="POST" action="/revise/${p.id}">
-      <div class="field"><label for="i">어떻게 고칠까요?</label>
-        <textarea id="i" name="instruction" required maxlength="400" rows="3"
-          placeholder="예: 제목을 더 세게 바꿔줘 / 가격 부분을 없애줘 / 색을 초록으로"></textarea></div>
-      <div class="row" style="margin-top:var(--s4)">
-        <button class="btn btn-primary" type="submit">고쳐서 새 버전 만들기</button>
-      </div>
-      <p class="hint" style="margin-top:var(--s3)">이것도 만들기 횟수를 한 번 씁니다.</p>
-    </form>
-  </div>` : ''}
-
-  ${p.versions.length > 1 ? `<div class="card" style="margin-top:var(--s5)">
-    <h2 class="card-title">버전 ${p.versions.length}개</h2>
-    <div class="vers">${[...p.versions].reverse().map((v) => `<a class="ver${v.v === cur.v ? ' now' : ''}"
-      href="/p/${p.id}?v=${v.v}">
-      <span class="ver-thumb" aria-hidden="true"></span>
-      <span class="ver-txt"><b>v${v.v}${v.v === cur.v ? ' · 보는 중' : ''}</b>
-        <span class="ver-p">${esc((v.prompt || '').slice(0, 42))}</span>
-        <span class="ver-t">${esc(String(v.at).slice(5, 16).replace('T', ' '))}</span></span>
-    </a>`).join('')}</div>
-    <p class="hint" style="margin-top:var(--s3)">누르면 그 버전으로 되돌아가 봅니다 — 지워지는 버전은 없습니다.</p>
-    ${!isLatest ? `<p class="hint" style="margin-top:var(--s4)">
-      지난 버전을 보고 있습니다. <a href="/p/${p.id}">가장 최근 버전</a>으로 돌아가기.</p>` : ''}
-  </div>` : ''}
-
-  <div class="card" style="margin-top:var(--s5)">
-    <h2 class="card-title">이 초안, 실제로 만들까요?</h2>
-    ${msg ? `<div class="note note-ok" style="margin-bottom:var(--s4)">${esc(msg)}</div>` : ''}
-    <p class="hint" style="margin:0 0 var(--s4)">연락처를 남기면 ${esc(s.biz_name || '저희')}가
-      완성까지 도와드립니다.</p>
-    <form method="POST" action="/p/${p.id}/lead">
-      <div class="field"><label for="lc">이메일 또는 연락처</label>
-        <input id="lc" name="contact" required maxlength="120" placeholder="hello@example.com"></div>
-      <div class="row" style="margin-top:var(--s4)">
-        <button class="btn btn-ghost" type="submit">상담 요청 남기기</button>
-      </div>
-    </form>
-  </div>
-  </div>
-
-  <div class="bench-main"><div class="stage">
-    <div class="stage-bar">
-      <span class="dots"><i></i><i></i><i></i></span>
-      <span class="stage-url">${esc(p.title)} — 버전 ${cur.v}</span>
-      <a class="btn btn-sm btn-ghost" href="/view/${p.id}/${cur.v}" target="_blank" rel="noopener">새 창에서</a>
-      <a class="btn btn-sm btn-ghost" href="/download/${p.id}/${cur.v}">HTML 받기</a>
-    </div>
-    <iframe class="stage-frame" src="/view/${p.id}/${cur.v}" title="${esc(p.title)}"
-      sandbox referrerpolicy="no-referrer"></iframe>
-    <div class="stage-foot">
-      파일 1개 · ${(cur.html.length / 1024).toFixed(1)}KB · JS ${/<script/i.test(cur.html) ? 1 : 0}건 · 외부 요청 0건
-      ${cur.removed && cur.removed.length ? '' : ' · <b>정화 결과 이상 없음</b>'}
-    </div>
-  </div></div>
-  </div>
-
-  <div class="card" style="margin-top:var(--s5)">
-    <h2 class="card-title">코드</h2>
-    <p class="hint" style="margin:0 0 var(--s4)">HTML 한 장입니다. 그대로 올리면 바로 동작합니다.
-      자바스크립트도 외부 자원도 없습니다.</p>
-    <div class="code">${esc(cur.html)}</div>
-    <div class="row" style="margin-top:var(--s4)">
-      <a class="btn btn-ghost" href="/download/${p.id}/${cur.v}">HTML 받기</a>
-      <a class="btn btn-ghost" href="/export/${p.id}">어디에 올리나요?</a>
-    </div>
-  </div>
-
-  <p class="foot">${esc(s.footer_note || '')}</p>
-</div></main>`, { css: CSS + skin(s) });
-}
-
-/* ── 공개 화면: 내보내기 안내 ───────────────────────────── */
-function pageExport(id) {
-  const d = db(); const s = d.settings;
-  const p = (d.projects || []).find((x) => x.id === Number(id));
-  if (!p) return { notFound: true, body: layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:520px">
-    <div class="card">${empty('그 초안을 찾을 수 없습니다', '주소를 다시 확인해 주세요.')}</div></div></main>`,
-  { css: CSS + skin(s) }) };
-  const v = p.versions[p.versions.length - 1];
-
-  return layout('어디에 올리나요', `<main class="section"><div class="wrap" style="max-width:680px">
-    <p><a href="/p/${p.id}">← ${esc(p.title)}</a></p>
-    <h1 style="font-size:1.6rem;font-weight:800;letter-spacing:-.03em;margin:var(--s3) 0 var(--s5)">
-      만든 걸 실제로 띄우려면</h1>
-
-    <div class="card">
-      <h2 class="card-title">1. 파일 받기</h2>
-      <p style="color:var(--ink-2)">HTML 한 장입니다. 이 파일만 있으면 됩니다.</p>
-      <div class="row" style="margin-top:var(--s4)">
-        <a class="btn btn-primary" href="/download/${p.id}/${v.v}">${esc(p.title)}.html 받기</a>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:var(--s5)">
-      <h2 class="card-title">2. 주소를 만들기</h2>
-      <p style="color:var(--ink-2)">파일 하나를 올려 주소를 만드는 가장 빠른 길은
-        <strong>카페24 AI SPACE</strong> 입니다. 받은 HTML 파일을 ZIP 으로 묶어 올리면
-        바로 주소가 나옵니다. 파일 이름은 <code>index.html</code> 이어야 합니다.</p>
-      <ol style="color:var(--ink-2);padding-left:1.3em;margin:var(--s4) 0 0">
-        <li>받은 파일 이름을 <code>index.html</code> 로 바꿉니다</li>
-        <li>그 파일 하나만 ZIP 으로 묶습니다</li>
-        <li>AI SPACE 콘솔에서 "GitHub 없이 배포" 로 올립니다</li>
-      </ol>
-      <div class="row" style="margin-top:var(--s5)">
-        <a class="btn btn-ghost" href="https://aispace.cafe24.com" target="_blank" rel="noopener">AI SPACE 알아보기</a>
-      </div>
-    </div>
-
-    ${s.contact ? `<div class="card" style="margin-top:var(--s5)">
-      <h2 class="card-title">3. 여기서 더 나아가려면</h2>
-      <p style="color:var(--ink-2)">초안은 초안입니다. 실제로 파는 페이지로 만들려면
-        글과 사진, 그리고 문의를 받는 장치가 필요합니다. 그건 ${esc(s.biz_name || '우리')}가 합니다.</p>
-      <div class="row" style="margin-top:var(--s4)">
-        <a class="btn btn-primary" href="mailto:${esc(s.contact)}?subject=${encodeURIComponent(p.title + ' 초안 문의')}">문의하기</a>
-      </div>
-    </div>` : ''}
-  </div></main>`, { css: CSS + skin(s) });
-}
-
-/* ── 관리자 ─────────────────────────────────────────────── */
-function pageAdmin() {
-  const d = db();
-  const list = [...(d.projects || [])].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  const st = info();
-  return adminPage('초안', `
-  ${!st.persistent ? `<div class="note note-warn"><strong>임시 저장 중입니다.</strong>
-     지금 만든 초안은 다시 배포하면 사라질 수 있습니다.</div>` : ''}
-  <div class="card">
-    <h2 class="card-title">만들어진 초안 <span class="muted num" style="font-weight:400">${list.length}</span></h2>
-    ${list.length ? `<div class="tablewrap"><table>
-      <tr><th>제목</th><th>요청</th><th>버전</th><th>만든 사람</th><th>마지막</th><th></th></tr>
-      ${list.map((p) => `<tr>
-        <td><a class="lead-name" href="/p/${p.id}" target="_blank" rel="noopener">${esc(p.title)}</a>
-          ${p.sample ? '<div class="lead-sub">예시</div>' : ''}</td>
-        <td>${esc(String(p.prompt || '').slice(0, 44))}</td>
-        <td class="num">${p.versions.length}</td>
-        <td>${esc(p.sample ? '—' : String(p.vid).slice(0, 6))}</td>
-        <td>${esc(String(p.updatedAt).slice(0, 16).replace('T', ' '))}</td>
-        <td><form method="POST" action="/admin/delete/${p.id}"
-          onsubmit="return confirm('이 초안을 지울까요? 되돌릴 수 없습니다.')">
-          <button class="btn btn-sm btn-danger" type="submit">지우기</button></form></td>
-      </tr>`).join('')}
-    </table></div>` : empty('아직 만들어진 초안이 없습니다', '방문자가 만들면 여기에 쌓입니다.')}
-  </div>`, '/admin');
-}
-
-function pageUsage() {
-  const d = db();
-  const usage = d.usage || {};
-  const days = Object.keys(usage).sort().slice(-14);
-  const max = Math.max(1, ...days.map((k) => usage[k]));
-  const s = d.settings;
-  const visitors = Object.entries(d.visitors || {}).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  const totalToday = usage[today()] || 0;
-  const dayCap = Number(s.limit_daily_total) || 0;
-
-  return adminPage('사용량', `
-  <div class="kpis">
-    <div class="kpi kpi-hot"><div class="kpi-n">${totalToday}${dayCap ? `<span class="muted" style="font-size:1rem"> /${dayCap}</span>` : ''}</div>
-      <div class="kpi-l">오늘 만든 수</div></div>
-    <div class="kpi"><div class="kpi-n">${Object.values(usage).reduce((a, b) => a + b, 0)}</div>
-      <div class="kpi-l">전체 누적</div></div>
-    <div class="kpi"><div class="kpi-n">${Object.keys(d.visitors || {}).length}</div>
-      <div class="kpi-l">만들어 본 사람</div></div>
-    <div class="kpi"><div class="kpi-n">${(d.projects || []).length}</div>
-      <div class="kpi-l">저장된 초안</div></div>
-    <div class="kpi"><div class="kpi-n">${Object.keys(d.visitors || {}).length
-    ? (Object.values(d.usage || {}).reduce((a, b2) => a + b2, 0) / Object.keys(d.visitors).length).toFixed(1) : '0'}</div>
-      <div class="kpi-l">1인당 생성 수</div></div>
-  </div>
-
-  <div class="card">
-    <h2 class="card-title">최근 14일</h2>
-    ${days.length ? days.map((k) => `<div class="bar">
-      <span class="bar-k">${esc(k.slice(5))}</span>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.round((usage[k] / max) * 100)}%"></div></div>
-      <span class="bar-v">${usage[k]}</span></div>`).join('')
-    : empty('아직 기록이 없습니다', '방문자가 초안을 만들면 여기에 쌓입니다.')}
-  </div>
-
-  <div class="card">
-    <h2 class="card-title">많이 만든 사람</h2>
-    <p class="hint" style="margin:0 0 var(--s4)">쿠키로 셉니다. 쿠키를 지우면 다시 셉니다 —
-      그래서 하루 전체 한도를 함께 두는 것이 실제 방어선입니다.</p>
-    ${visitors.length ? `<div class="tablewrap"><table>
-      <tr><th>방문자</th><th>만든 수</th><th>남은 횟수</th></tr>
-      ${visitors.map(([v, n]) => `<tr><td>${esc(v.slice(0, 8))}</td><td class="num">${n}</td>
-        <td class="num">${Number(s.limit_per_visitor) ? Math.max(0, Number(s.limit_per_visitor) - n) : '∞'}</td></tr>`).join('')}
-    </table></div>` : empty('아직 없습니다', '')}
-    <form method="POST" action="/admin/reset-visitors" style="margin-top:var(--s5)"
-      onsubmit="return confirm('모든 사람의 횟수를 0으로 돌릴까요?')">
-      <button class="btn btn-sm btn-ghost" type="submit">횟수 전부 초기화</button>
-      <span class="hint">행사나 시연 전에 씁니다.</span>
-    </form>
-  </div>
-
-  <div class="card">
-    <h2 class="card-title">남긴 연락처 <span class="muted num" style="font-weight:400">${(d.leads || []).length}</span></h2>
-    <p class="hint" style="margin:0 0 var(--s4)">초안을 보고 "실제로 만들고 싶다"며 연락처를 남긴 사람들입니다.</p>
-    ${(d.leads || []).length ? `<div class="tablewrap"><table>
-      <tr><th>연락처</th><th>본 초안</th><th>시각</th></tr>
-      ${[...d.leads].reverse().slice(0, 30).map((l) => `<tr>
-        <td class="lead-name">${esc(l.contact)}</td>
-        <td><a href="/p/${l.projectId}" target="_blank" rel="noopener">${esc(l.title)}</a></td>
-        <td>${esc(String(l.at).slice(0, 16).replace('T', ' '))}</td></tr>`).join('')}
-    </table></div>` : empty('아직 없습니다', '초안 화면에 연락처 남기기 칸이 있습니다.')}
-  </div>`, '/admin/usage');
-}
-
-function pageBrand(msg) {
-  const s = db().settings;
-  return adminPage('브랜드', `
-  ${msg ? `<div class="note note-ok">${esc(msg)}</div>` : ''}
-  <form method="POST" action="/admin/brand">
-  <div class="card">
-    <h2 class="card-title">내 서비스처럼 보이게</h2>
-    <p class="hint" style="margin:0 0 var(--s5)">방문자가 보는 화면의 말과 색을 정합니다.
-      이 도구가 우리 서비스로 보여야 합니다.</p>
-    <div class="grid2">
-      <div class="field"><label for="bn">우리 이름</label>
-        <input id="bn" name="biz_name" value="${esc(s.biz_name || '')}" required></div>
-      <div class="field"><label for="sn">이 도구의 이름</label>
-        <input id="sn" name="service_name" value="${esc(s.service_name || '')}" placeholder="랜딩 초안 만들기"></div>
-    </div>
-    <div class="field"><label for="hl">첫 화면 제목</label>
-      <input id="hl" name="headline" value="${esc(s.headline || '')}"></div>
-    <div class="field"><label for="sb">그 아래 설명</label>
-      <textarea id="sb" name="sub" rows="2">${esc(s.sub || '')}</textarea></div>
-    <div class="grid2">
-      <div class="field"><label for="ac">강조색</label>
-        <input id="ac" name="brand_accent" value="${esc(s.brand_accent || '')}" placeholder="#2f5fe0">
-        <p class="hint">이 색 하나만 바뀝니다. 나머지는 고정입니다.</p></div>
-      <div class="field"><label for="ct">문의 받을 곳</label>
-        <input id="ct" name="contact" value="${esc(s.contact || '')}" placeholder="hello@example.com"></div>
-    </div>
-    <div class="field"><label for="fn">맨 아래 문구</label>
-      <input id="fn" name="footer_note" value="${esc(s.footer_note || '')}"></div>
-  </div>
-
-  <div class="card">
-    <h2 class="card-title">만들어지는 것에 걸 규칙</h2>
-    <p class="hint" style="margin:0 0 var(--s5)">방문자가 무엇을 적든 여기 규칙이 함께 적용됩니다.
-      우리 결과물의 결을 지키는 장치입니다.</p>
-    <div class="field"><label for="tn">분위기</label>
-      <input id="tn" name="brand_tone" value="${esc(s.brand_tone || '')}" placeholder="차분하고 전문적인 / 밝고 캐주얼한 / 미니멀한"></div>
-    <div class="field"><label for="br">그 밖의 지침</label>
-      <textarea id="br" name="brand_rule" rows="3"
-        placeholder="예: 둥근 모서리를 크게 쓴다 / 버튼은 하나만 둔다 / 이모지를 쓰지 않는다">${esc(s.brand_rule || '')}</textarea></div>
-  </div>
-
-  <div class="row"><button class="btn btn-primary" type="submit">저장</button></div>
-  </form>`, '/admin/brand');
-}
-
-function pageLimits(msg) {
-  const d = db(); const s = d.settings;
-  const per = Number(s.limit_per_visitor) || 0;
-  const day = Number(s.limit_daily_total) || 0;
-  const usedToday = (d.usage || {})[today()] || 0;
-  const visitors = Object.keys(d.visitors || {}).length;
-  const totalGen = Object.values(d.usage || {}).reduce((a, b2) => a + b2, 0);
-  const avg = visitors ? totalGen / visitors : 0;
-  /* 소진 게이지 — 숫자를 바꾸기 전에 지금 얼마나 쓰는지가 먼저 보인다 */
-  const meter = (label, used, cap, sub2) => `<div class="limit-meter">
-    <div class="lm-t"><span>${label}</span><b class="num">${cap ? used + ' / ' + cap : '무제한'}</b></div>
-    ${cap ? `<div class="lm-track"><i style="width:${Math.min(100, Math.round(used / cap * 100))}%"></i></div>` : ''}
-    <span class="hint">${sub2}</span>
-  </div>`;
-  const meters = `<div class="card">
-    <h2 class="card-title">지금 얼마나 쓰나</h2>
-    ${meter('한 사람당', Number(avg.toFixed(1)), per, `쿠키 기준 · 방문자 평균 ${avg.toFixed(1)}회 사용`)}
-    ${meter('하루 전체', usedToday, day, day ? `오늘 ${usedToday}회 · ${Math.round(usedToday / day * 100)}% 소진` : '꺼져 있습니다 — 켜 두는 것을 권합니다')}
-  </div>`;
-  return adminPage('한도', meters + `
-  ${msg ? `<div class="note note-ok">${esc(msg)}</div>` : ''}
-  <div class="note note-warn"><strong>한도는 장식이 아닙니다.</strong>
-    이 화면은 로그인 없이 누구나 씁니다. 한도를 0(무제한)으로 두면
-    한 사람이 크레딧을 다 태울 수 있습니다.</div>
-  <form method="POST" action="/admin/limits">
-  <div class="card">
-    <h2 class="card-title">몇 번까지</h2>
-    <div class="grid2">
-      <div class="field"><label for="pv">한 사람당</label>
-        <input id="pv" name="limit_per_visitor" type="number" min="0" max="100"
-          value="${esc(s.limit_per_visitor || '3')}">
-        <p class="hint">쿠키로 셉니다. 0이면 무제한.</p></div>
-      <div class="field"><label for="dt">하루 전체</label>
-        <input id="dt" name="limit_daily_total" type="number" min="0" max="10000"
-          value="${esc(s.limit_daily_total || '50')}">
-        <p class="hint">쿠키를 지워도 이건 못 넘습니다. <strong>실제 방어선입니다.</strong> 0이면 무제한.</p></div>
-    </div>
-    <div class="field"><label for="lm">다 썼을 때 보여줄 말</label>
-      <input id="lm" name="limit_msg" value="${esc(s.limit_msg || '')}"></div>
-  </div>
-  <div class="row"><button class="btn btn-primary" type="submit">저장</button></div>
-  </form>`, '/admin/limits');
-}
-
-function pageAi(msg, err) {
-  const s = db().settings;
-  const fromEnv = Boolean(process.env.LLM_API_KEY);
-  return adminPage('AI 설정', `
-  ${msg ? `<div class="note note-ok">${esc(msg)}</div>` : ''}
-  ${err ? `<div class="note note-stop">${esc(err)}</div>` : ''}
-  <form method="POST" action="/admin/ai">
-  <div class="card">
-    <h2 class="card-title">AI 연결</h2>
-    <p class="hint" style="margin:0 0 var(--s5)">기본값은 카페24 LLM Router 입니다.
-      OpenAI 호환 규격이라 주소를 바꾸면 다른 프로바이더도 그대로 씁니다.
-      ${fromEnv ? '<strong>지금은 환경변수 LLM_API_KEY 가 우선 적용됩니다.</strong>' : ''}</p>
-    <div class="field"><label for="ak">API 키</label>
-      <input id="ak" name="llm_api_key" type="password" autocomplete="off"
-        placeholder="${s.llm_api_key || fromEnv ? '설정됨 — 바꿀 때만 입력하세요' : 'sk-cafe24-...'}"></div>
-    <div class="grid2">
-      <div class="field"><label for="bu">API 주소</label>
-        <input id="bu" name="llm_base_url" value="${esc(s.llm_base_url || '')}" placeholder="${esc(ai.DEFAULTS.baseUrl)}"></div>
-      <div class="field"><label for="mb">만들 때 쓸 모델</label>
-        <input id="mb" name="llm_model_build" value="${esc(s.llm_model_build || '')}" placeholder="${esc(ai.DEFAULTS.model)}">
-        <p class="hint">비워 두면 기본 모델을 씁니다. LLM Router 는 접미사를 받습니다 —
-          <code>:nitro</code> 는 빠른 경로, <code>:floor</code> 는 싼 경로입니다.
-          기본 라우팅은 추론형 모델로 갈 때가 있어 <strong>한 장 만드는 데 40~60초</strong> 걸립니다.
-          더 빠르게 하려면 <code>:nitro</code> 를 붙여 보세요.</p></div>
-    </div>
-    <div class="note note-warn" style="margin-top:var(--s5)">
-      <strong>키가 없어도 이 앱은 돕니다.</strong> 준비된 예시 3종으로 흐름을 끝까지 볼 수 있습니다.
-      다만 방문자가 적은 대로 만들어 주려면 키가 필요합니다.
-    </div>
-  </div>
-  <div class="row">
-    <button class="btn btn-primary" type="submit">저장</button>
-    <a class="btn btn-ghost" href="/admin/ai/test">연결 테스트</a>
-  </div>
-  </form>
-
-  <div class="card">
-    <h2 class="card-title">비밀번호 바꾸기</h2>
-    <form method="POST" action="/admin/password">
-      <div class="grid2">
-        <div class="field"><label for="p1">지금 비밀번호</label>
-          <input id="p1" name="current" type="password" required autocomplete="current-password"></div>
-        <div class="field"><label for="p2">새 비밀번호</label>
-          <input id="p2" name="next" type="password" required minlength="8" autocomplete="new-password">
-          <p class="hint">8자 이상</p></div>
-      </div>
-      <div style="margin-top:var(--s5)"><button class="btn btn-primary" type="submit">바꾸기</button></div>
-    </form>
-  </div>`, '/admin/ai');
-}
-
-function pageLogin(err) {
-  const s = db().settings;
-  const first = s.admin_pw_firstshow;
-  return layout('관리자 로그인', `<main class="section"><div class="wrap" style="max-width:420px">
-    <h1 class="card-title" style="text-align:center;font-size:1.6rem;margin-bottom:var(--s6)">관리자 로그인</h1>
-    <div class="card">
-      ${first ? `<div class="note note-warn" style="margin-bottom:var(--s5)">
-        <strong>최초 접속 안내</strong><br>비밀번호 <strong class="num">${esc(first)}</strong><br>
-        이 안내는 한 번만 표시됩니다.</div>` : ''}
-      ${err ? `<div class="note note-stop" style="margin-bottom:var(--s5)">${esc(err)}</div>` : ''}
-      <form method="POST" action="/admin/login">
-        <div class="field"><label for="pw">비밀번호</label>
-          <input id="pw" name="password" type="password" required autocomplete="current-password" autofocus></div>
-        <div style="margin-top:var(--s6)"><button class="btn btn-primary btn-block" type="submit">들어가기</button></div>
-      </form>
-    </div>
-  </div></main>`, { css: CSS + skin(s) });
-}
-
-/* ── 저장 도우미 ───────────────────────────────────────── */
-function addProject(vid, prompt, out) {
-  const d = db();
-  d.projects = d.projects || [];
-  const p = {
-    id: nextId(d.projects), vid,
-    title: out.title || prompt.slice(0, 40),
-    label: '초안', prompt,
-    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-    versions: [{
-      v: 1, html: out.html, at: new Date().toISOString(),
-      prompt, model: out.model, removed: out.removed || [],
-    }],
-  };
-  d.projects.push(p);
-  /* 예시가 아닌 것부터 오래된 순으로 덜어낸다 — 저장소가 무한히 커지지 않게 */
-  if (d.projects.length > MAX_PROJECTS) {
-    const removable = d.projects.filter((x) => !x.sample)
-      .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
-    const cut = new Set(removable.slice(0, d.projects.length - MAX_PROJECTS).map((x) => x.id));
-    d.projects = d.projects.filter((x) => !cut.has(x.id));
-  }
-  return p;
-}
-
-function addVersion(p, instruction, out) {
-  const v = {
-    v: p.versions[p.versions.length - 1].v + 1,
-    html: out.html, at: new Date().toISOString(),
-    prompt: instruction, model: out.model, removed: out.removed || [],
-  };
-  p.versions.push(v);
-  if (p.versions.length > MAX_VERSIONS) p.versions = p.versions.slice(-MAX_VERSIONS);
-  p.updatedAt = v.at;
-  if (out.title) p.title = out.title;
-  return v;
-}
-
-const fileName = (p) => (String(p.title || 'page').replace(/[^0-9A-Za-z가-힣 _-]/g, '').trim() || 'page') + '.html';
-
-/* ── 라우팅 ────────────────────────────────────────────── */
-let building = 0;
-
-const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const p = u.pathname.replace(/\/+$/, '') || '/';
-  const m = req.method === 'HEAD' ? 'GET' : req.method;
-  const d = db();
-
+async function readJson(req) {
   try {
-    if (p === '/health') return json(res, { ok: true, ...info(), projects: (d.projects || []).length });
-
-    /* 생성물 서빙 — 2겹 방어. 여기서 CSP sandbox 가 붙는다. */
-    if (p.startsWith('/view/')) {
-      const [, , id, v] = p.split('/');
-      const pr = (d.projects || []).find((x) => x.id === Number(id));
-      const ver = pr && pr.versions.find((x) => x.v === Number(v));
-      if (!ver) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('없음'); }
-      return serveArtifact(res, ver.html);
-    }
-    if (p.startsWith('/download/')) {
-      const [, , id, v] = p.split('/');
-      const pr = (d.projects || []).find((x) => x.id === Number(id));
-      const ver = pr && pr.versions.find((x) => x.v === Number(v));
-      if (!ver) {
-        const r = pageProject(req, res, id);
-        return html(res, r && r.notFound ? r.body : r, 404);
-      }
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName(pr))}`,
-        'X-Content-Type-Options': 'nosniff',
-      });
-      return res.end(ver.html);
-    }
-
-    /* 관리자 로그인 */
-    if (p === '/admin/login') {
-      if (m === 'GET') return html(res, pageLogin());
-      const b = await readBody(req);
-      if (!checkPassword(String(b.password || ''))) return html(res, pageLogin('비밀번호가 맞지 않습니다.'), 401);
-      if (d.settings.admin_pw_firstshow) { d.settings.admin_pw_firstshow = ''; save(); }
-      res.writeHead(302, {
-        Location: '/admin',
-        'Set-Cookie': `sid=ok.${sign('ok')}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`,
-      });
-      return res.end();
-    }
-    if (p === '/admin/logout') {
-      res.writeHead(302, { Location: '/', 'Set-Cookie': 'sid=; Path=/; Max-Age=0' });
-      return res.end();
-    }
-
-    /* 관리자 화면 */
-    if (p.startsWith('/admin')) {
-      if (!isAdmin(req)) return redirect(res, '/admin/login');
-
-    /* 데이터 백업 — 재배포로 사라지기 전의 유일한 구제 수단 */
-    if (p === '/admin/backup') {
-      res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="backup-vibe-${new Date().toISOString().slice(0, 10)}.json"`,
-      });
-      return res.end(JSON.stringify(db(), null, 2));
-    }
-      if (p === '/admin' && m === 'GET') return html(res, pageAdmin());
-      if (p === '/admin/usage') return html(res, pageUsage());
-      if (p === '/admin/brand' && m === 'GET') return html(res, pageBrand(u.searchParams.get('msg')));
-      if (p === '/admin/limits' && m === 'GET') return html(res, pageLimits(u.searchParams.get('msg')));
-      if (p === '/admin/ai' && m === 'GET') {
-        return html(res, pageAi(u.searchParams.get('msg'), u.searchParams.get('err')));
-      }
-      if (p === '/admin/ai/test') {
-        const t = await ai.testConnection(d.settings);
-        return redirect(res, '/admin/ai?' + (t.ok ? 'msg=' : 'err=') + encodeURIComponent(t.message));
-      }
-      if (p === '/admin/brand' && m === 'POST') {
-        const b = await readBody(req);
-        for (const k of ['biz_name', 'service_name', 'headline', 'sub', 'brand_accent',
-          'contact', 'footer_note', 'brand_tone', 'brand_rule']) {
-          if (b[k] !== undefined) d.settings[k] = String(b[k]).trim();
-        }
-        save(); return redirect(res, '/admin/brand?msg=' + encodeURIComponent('저장했습니다.'));
-      }
-      if (p === '/admin/limits' && m === 'POST') {
-        const b = await readBody(req);
-        for (const k of ['limit_per_visitor', 'limit_daily_total', 'limit_msg']) {
-          if (b[k] !== undefined) d.settings[k] = String(b[k]).trim();
-        }
-        save(); return redirect(res, '/admin/limits?msg=' + encodeURIComponent('저장했습니다.'));
-      }
-      if (p === '/admin/ai' && m === 'POST') {
-        const b = await readBody(req);
-        for (const k of ['llm_base_url', 'llm_model_build']) {
-          if (b[k] !== undefined) d.settings[k] = String(b[k]).trim();
-        }
-        if (b.llm_api_key) d.settings.llm_api_key = String(b.llm_api_key).trim();
-        save(); return redirect(res, '/admin/ai?msg=' + encodeURIComponent('저장했습니다.'));
-      }
-      if (p === '/admin/password' && m === 'POST') {
-        const b = await readBody(req);
-        if (!checkPassword(String(b.current || ''))) {
-          return redirect(res, '/admin/ai?err=' + encodeURIComponent('지금 비밀번호가 맞지 않습니다.'));
-        }
-        if (String(b.next || '').length < 8) {
-          return redirect(res, '/admin/ai?err=' + encodeURIComponent('새 비밀번호는 8자 이상이어야 합니다.'));
-        }
-        const { hashPw } = require('./lib/seed');
-        const h = hashPw(String(b.next));
-        d.settings.admin_pw_salt = h.salt; d.settings.admin_pw_hash = h.hash;
-        d.settings.admin_pw_firstshow = ''; save();
-        return redirect(res, '/admin/ai?msg=' + encodeURIComponent('비밀번호를 바꿨습니다.'));
-      }
-      if (p.startsWith('/admin/delete/') && m === 'POST') {
-        const id = Number(p.split('/')[3]);
-        d.projects = (d.projects || []).filter((x) => x.id !== id); save();
-        return redirect(res, '/admin');
-      }
-      if (p === '/admin/reset-visitors' && m === 'POST') {
-        d.visitors = {}; save();
-        return redirect(res, '/admin/usage');
-      }
-      return html(res, adminPage('찾을 수 없음', `<div class="card">${empty('그런 화면은 없습니다', '위 메뉴에서 골라 주세요.')}</div>`, ''), 404);
-    }
-
-    /* 공개 화면 */
-    if (p === '/' && m === 'GET') {
-      return html(res, pageHome(req, res, u.searchParams.get('msg'), u.searchParams.get('err')));
-    }
-    if (m === 'GET' && p.startsWith('/p/')) {
-      const r = pageProject(req, res, p.slice(3), u.searchParams.get('v'), u.searchParams.get('msg'));
-      return r && r.notFound ? html(res, r.body, 404) : html(res, r);
-    }
-    if (p.startsWith('/export/')) {
-      const r = pageExport(p.slice(8));
-      return r && r.notFound ? html(res, r.body, 404) : html(res, r);
-    }
-
-    /* 만들기 */
-    if (p === '/build' && m === 'POST') {
-      const vid = visitorOf(req, res);
-      const q = quota(vid);
-      if (!q.allowed) {
-        return redirect(res, '/?err=' + encodeURIComponent(
-          q.reason === 'daily' ? '오늘 만들 수 있는 횟수를 다 썼습니다. 내일 다시 시도해 주세요.'
-            : (d.settings.limit_msg || '체험 횟수를 다 썼습니다.')));
-      }
-      /* 동시에 몰리면 크레딧과 응답 시간이 함께 무너진다 */
-      if (building >= 3) {
-        return redirect(res, '/?err=' + encodeURIComponent('지금 만드는 사람이 많습니다. 30초쯤 뒤에 다시 눌러 주세요.'));
-      }
-      const b = await readBody(req);
-      building += 1;
-      try {
-        const out = await generate.build(String(b.prompt || ''), d.settings);
-        if (!out.ok) return redirect(res, '/?err=' + encodeURIComponent(out.error));
-        consume(vid);
-        const pr = addProject(vid, String(b.prompt || '').trim(), out);
-        save();
-        return redirect(res, `/p/${pr.id}${out.mocked ? '?v=1' : ''}`);
-      } finally { building -= 1; }
-    }
-
-    /* 고치기 */
-    /* 연락처 남기기 — 이 도구를 두는 이유. 누가 관심 있는지가 남는다. */
-    if (/^\/p\/\d+\/lead$/.test(p) && m === 'POST') {
-      const pr = (d.projects || []).find((x) => x.id === Number(p.split('/')[2]));
-      if (!pr) return redirect(res, '/');
-      const b = await readBody(req);
-      const contact = String(b.contact || '').trim().slice(0, 120);
-      if (contact.length < 4) return redirect(res, `/p/${pr.id}`);
-      d.leads = d.leads || [];
-      d.leads.push({ id: nextId(d.leads), projectId: pr.id, title: pr.title,
-        contact, at: new Date().toISOString(), vid: visitorOf(req, res) });
-      if (d.leads.length > 500) d.leads = d.leads.slice(-500);
-      save();
-      return redirect(res, `/p/${pr.id}?msg=` + encodeURIComponent('남겨 주셔서 감사합니다. 곧 연락드리겠습니다.'));
-    }
-
-    if (p.startsWith('/revise/') && m === 'POST') {
-      const vid = visitorOf(req, res);
-      const pr = (d.projects || []).find((x) => x.id === Number(p.split('/')[2]));
-      if (!pr) return redirect(res, '/?err=' + encodeURIComponent('그 초안을 찾을 수 없습니다.'));
-      const q = quota(vid);
-      if (!q.allowed) {
-        return redirect(res, `/p/${pr.id}`);
-      }
-      if (building >= 3) {
-        return redirect(res, `/p/${pr.id}`);
-      }
-      const b = await readBody(req);
-      const instruction = String(b.instruction || '').trim();
-      if (!instruction) return redirect(res, `/p/${pr.id}`);
-      building += 1;
-      try {
-        const base = pr.versions[pr.versions.length - 1].html;
-        const out = await generate.build(instruction, d.settings, { base, instruction });
-        if (!out.ok) return redirect(res, '/?err=' + encodeURIComponent(out.error));
-        consume(vid);
-        const v = addVersion(pr, instruction, out);
-        save();
-        return redirect(res, `/p/${pr.id}?v=${v.v}`);
-      } finally { building -= 1; }
-    }
-
-    return html(res, layout('찾을 수 없음', `<main class="section"><div class="wrap" style="max-width:520px">
-      <div class="card">${empty('그런 페이지는 없습니다', '주소를 다시 확인해 주세요.')}
-      <div class="row" style="justify-content:center"><a class="btn btn-ghost" href="/">처음으로</a></div></div>
-    </div></main>`, { css: CSS + skin(d.settings) }), 404);
-  } catch (e) {
-    console.error('[vibe] 처리 실패:', e && e.stack ? e.stack : e);
-    return html(res, layout('오류', `<main class="section"><div class="wrap" style="max-width:520px">
-      <div class="note note-stop"><strong>처리 중 문제가 생겼습니다.</strong> 잠시 뒤 다시 시도해 주세요.</div>
-    </div></main>`, { css: CSS }), 500);
+    const o = JSON.parse(await readRaw(req, 4e5));
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    return {};
   }
+}
+const cookies = (req) =>
+  Object.fromEntries(
+    (req.headers.cookie || '').split(';').map((c) => {
+      const i = c.indexOf('=');
+      return i < 0 ? ['', ''] : [c.slice(0, i).trim(), c.slice(i + 1)];
+    }),
+  );
+const host = (req) => String(req.headers['x-forwarded-host'] || req.headers.host || '');
+/* 다른 사이트에서 요청을 대신 보내지 못하게 출처가 정확히 같은지 본다 */
+const sameOrigin = (req) => {
+  try {
+    return new URL(req.headers.origin).host === host(req);
+  } catch {
+    return false;
+  }
+};
+const secure = (req) =>
+  String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim() === 'https';
+const origin = (req) => `${secure(req) ? 'https' : 'http'}://${host(req)}`;
+const ipOf = (req) =>
+  String(
+    req.headers['x-real-ip'] ||
+      String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .pop() ||
+      req.socket.remoteAddress ||
+      '',
+  ).trim();
+
+/** 같은 곳에서 정해진 시간 안에 너무 많이 보내면 참 */
+const hits = new Map();
+const often = (key, max, ms) => {
+  const now = Date.now();
+  if (hits.size > 20000) hits.clear();
+  const list = (hits.get(key) || []).filter((t) => t > now - ms);
+  list.push(now);
+  hits.set(key, list.slice(-max - 1));
+  return list.length > max;
+};
+const MINUTE = 60000;
+
+/* ── 로그인 ── */
+const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+const same = (a, b) => {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+/* 서명에 비밀번호 해시를 섞는다. 비밀번호를 바꾸면 전에 로그인한 곳이 모두 풀린다 */
+const sign = (v) => crypto.createHmac('sha256', conf().secret).update(`${v}.${conf().admin_pw_hash}`).digest('hex');
+const isAdmin = (req) => {
+  const [exp, mac] = String(cookies(req).sid || '').split('.');
+  return Boolean(conf().admin_pw_hash && exp && mac && same(sign(exp), mac) && Number(exp) > Date.now());
+};
+const sidCookie = (req) => {
+  const exp = String(Date.now() + 14 * 86400000);
+  return `sid=${exp}.${sign(exp)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600${secure(req) ? '; Secure' : ''}`;
+};
+/** 관리자가 들어온 주소를 적어 둔다. 고객에게 보낼 문구에 진행 상황 주소를 넣을 때 쓴다 */
+const remember = (req) => {
+  if (conf().base_url !== origin(req)) {
+    conf().base_url = origin(req);
+    save();
+  }
+};
+const setPassword = (pw) => {
+  conf().admin_pw_salt = crypto.randomBytes(16).toString('hex');
+  conf().admin_pw_hash = hash(pw, conf().admin_pw_salt);
+};
+const tries = new Map(); /* 다섯 번 틀리면 10분 막는다 */
+function login(req, res, b) {
+  const ip = ipOf(req);
+  const t = tries.get(ip) || { n: 0, until: 0 };
+  if (t.until > Date.now())
+    return html(res, pages.login('여러 번 틀려서 잠시 막았습니다. 10분 뒤에 다시 해 주세요.'), 429);
+  if (!same(hash(String(b.password || ''), conf().admin_pw_salt), conf().admin_pw_hash)) {
+    t.n += 1;
+    if (t.n >= 5) Object.assign(t, { until: Date.now() + 10 * MINUTE, n: 0 });
+    if (tries.size > 5000) tries.clear();
+    tries.set(ip, t);
+    return html(res, pages.login('비밀번호가 맞지 않습니다.'), 401);
+  }
+  tries.delete(ip);
+  remember(req);
+  return go(res, conf().started ? '/admin' : '/start', { 'Set-Cookie': sidCookie(req) });
+}
+/** 처음 준비. 비밀번호는 먼저 정한 한 사람 것만 남는다 */
+function start(req, res, b) {
+  const s = conf();
+  if (s.started) return go(res, '/admin');
+  if (s.admin_pw_hash && !isAdmin(req)) return go(res, '/admin/login');
+  if (!s.admin_pw_hash) {
+    const pw = String(b.password || '');
+    if (pw.length < 8) return html(res, pages.start(b, '비밀번호는 8자 이상으로 정해 주세요.'), 400);
+    if (pw !== b.again) return html(res, pages.start(b, '두 번 넣은 비밀번호가 서로 다릅니다.'), 400);
+  }
+  const err = manage.begin(b);
+  if (err) return html(res, pages.start(b, err), 400);
+  if (!s.admin_pw_hash) setPassword(String(b.password));
+  if (b.agree === '1')
+    privacy.handle('POST', '/admin/privacy/apply', { form: 'order', purpose: b.purpose, keep: b.keep });
+  conf().started = new Date().toISOString();
+  save();
+  remember(req);
+  return go(res, '/admin', { 'Set-Cookie': sidCookie(req) });
+}
+
+/* ── 이 앱의 파일 ── */
+const PUBLIC = path.join(__dirname, 'public');
+const TYPE = { css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp' };
+function file(res, p) {
+  if (!/^\/(?:img\/)?[a-z0-9-]+\.(?:css|js|webp)$/.test(p)) return false;
+  const f = path.join(PUBLIC, p.slice(1));
+  if (!fs.existsSync(f)) return false;
+  res.writeHead(200, {
+    'Content-Type': TYPE[p.split('.').pop()],
+    'Cache-Control': 'public, max-age=604800',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  fs.createReadStream(f).pipe(res);
+  return true;
+}
+/** 사진을 글자로 바꿔 HTML 안에 넣는다. 내려받은 파일 하나만으로 열리게 하기 위해서다 */
+function inline(url) {
+  const up = url.startsWith('/uploads/');
+  const f = up ? path.join(info().dir, url.slice(1)) : path.join(PUBLIC, url.slice(1));
+  const type = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[url.split('.').pop()];
+  try {
+    return `data:${type};base64,${fs.readFileSync(f).toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
+function download(res, doc) {
+  const seen = new Map(photosIn(doc).map((u) => [u, inline(u)]));
+  const name = encodeURIComponent(`${doc.name.replace(/[\\/:*?"<>|]/g, '').trim() || '시안'}.html`);
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Disposition': `attachment; filename="draft.html"; filename*=UTF-8''${name}`,
+    'Content-Security-Policy': CSP_VIEW,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  });
+  res.end(page(doc, { file: true, photo: (u) => seen.get(u) || '' }));
+}
+
+/* ── 고객 ── */
+const visitorOf = (req) => (/^[0-9a-f]{32}$/.test(cookies(req).v || '') ? cookies(req).v : '');
+/** 고치기 화면이 받는 것: 지금 시안과 그것을 그린 조각 */
+const state = (d, doc, more = {}) => ({
+  ok: true,
+  rev: d.rev,
+  cur: d.cur,
+  doc,
+  view: render(doc, { edit: true }),
+  ...more,
 });
 
-server.listen(PORT, () => {
-  const st = info();
-  const s = db().settings;
-  console.log(`[vibe] listening on ${PORT}`);
-  console.log(`[vibe] storage=${st.mode} dir=${st.dir} boots=${st.boots} persistent=${st.persistent}`);
-  if (s.admin_pw_firstshow) {
-    console.log(`[vibe] 관리자 초기 비밀번호: ${s.admin_pw_firstshow}  (최초 로그인 후 사라집니다)`);
+/** 시안을 보여 주는 문서들. 모두 스크립트가 없는 HTML 이다 */
+function viewer(req, res, p, qs) {
+  const at = /^\/v\/([0-9a-f]{24})\/([0-2])$/.exec(p);
+  if (at) {
+    const d = drafts.byToken(at[1]);
+    return d ? view(res, drafts.docOf(d, Number(at[2]))) : lost(res);
   }
-  if (!ai.isConfigured(ai.resolveConfig(s))) {
-    console.log('[vibe] AI 키가 없습니다 — 준비된 예시 3종으로 흐름은 그대로 동작합니다.');
+  const made = /^\/v\/([so])\/([0-9a-f]{24})$/.exec(p);
+  if (made) {
+    const found = made[1] === 's' ? drafts.byShare(made[2]) : orders.byToken(made[2]);
+    if (!found) return lost(res);
+    if (made[1] === 's') return view(res, drafts.docOf(found));
+    const old = Number(qs.get('old')) || 0;
+    const kept = old ? found.before[old - 1] : found;
+    return kept ? view(res, kept.doc) : lost(res);
   }
-  console.log(`[vibe] 한도: 한 사람 ${s.limit_per_visitor || '무제한'}회 · 하루 전체 ${s.limit_daily_total || '무제한'}회`);
-});
+  const trade = /^\/v\/t\/([a-z]+)\/([0-2])$/.exec(p);
+  if (trade && Object.hasOwn(TRADES, trade[1]))
+    return view(res, compose({ trade: trade[1], mood: TRADES[trade[1]].mood }, Number(trade[2])));
+  if (p === '/v/look') {
+    /* 질문에 답하는 동안 옆에 보이는 시안. 답은 주소로만 오고 저장하지 않는다 */
+    const extra = { sections: (qs.get('sections') || '').split(',') };
+    return view(res, compose({ ...Object.fromEntries(qs), ...extra }, Number(qs.get('i')) || 0));
+  }
+  return lost(res);
+}
+
+async function make(req, res) {
+  const b = await readForm(req);
+  let vid = visitorOf(req);
+  const input = {
+    ...b,
+    sections: b.$.getAll('sections'),
+    extra: Object.fromEntries([...b.$].filter(([k]) => /^x\d+$/.test(k))),
+  };
+  if (b.focus === '직접') input.focus = b.focus_own;
+  const again = drafts.byToken(b.draft);
+  if (again && !again.picked) {
+    const r = drafts.answer(again, input);
+    return r.error
+      ? html(res, pages.make(cleanAnswers(input), { err: r.error, draft: again }), 400)
+      : go(res, `/pick/${again.token}`);
+  }
+  if (often(`make ${ipOf(req)}`, 40, 24 * 60 * MINUTE))
+    return html(
+      res,
+      pages.make(cleanAnswers(input), {
+        err: '오늘은 여기서 더 만들 수 없습니다. 내일 다시 해 주시거나 문의해 주세요.',
+      }),
+      429,
+    );
+  if (!vid) vid = crypto.randomBytes(16).toString('hex');
+  const r = drafts.create(vid, input);
+  if (r.error)
+    return html(
+      res,
+      pages.make(cleanAnswers(input), { err: r.error, mine: r.full ? drafts.mine(vid) : [] }),
+      r.full ? 409 : 400,
+    );
+  return go(res, `/pick/${r.draft.token}`, {
+    'Set-Cookie': `v=${vid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${secure(req) ? '; Secure' : ''}`,
+  });
+}
+
+/** 고치기 화면이 부르는 요청. 주소의 토큰을 아는 사람만 고칠 수 있다 */
+async function editApi(req, res, d, what) {
+  if (what === 'photo') {
+    if (d.uploads >= drafts.MAX.uploads)
+      return json(res, { error: `사진은 시안 하나에 ${drafts.MAX.uploads}장까지 올릴 수 있습니다.` }, 409);
+    if (often(`photo ${ipOf(req)}`, 60, 60 * MINUTE))
+      return json(res, { error: '사진을 너무 자주 올렸습니다. 잠시 뒤에 다시 해 주세요.' }, 429);
+    const r = await upload.save(req);
+    if (!r.ok) return json(res, { error: r.error }, 400);
+    d.uploads += 1;
+    save();
+    return json(res, { ok: true, url: r.url });
+  }
+  const b = await readJson(req);
+  if (what === 'share') {
+    drafts.share(d, b.on === true);
+    return json(res, { ok: true, shared: d.shared, url: d.shared ? `${origin(req)}/s/${d.share}` : '' });
+  }
+  if (what === 'note') return json(res, { ok: true, comments: drafts.settle(d, b) });
+  if (what === 'ai') {
+    if (often(`ai ${ipOf(req)}`, 20, 10 * MINUTE)) return json(res, { error: '잠시 뒤에 다시 해 주세요.' }, 429);
+    const r = await writer.rewrite(d, b);
+    return r.error ? json(res, r, r.stale ? 409 : 400) : json(res, state(d, r.doc, { left: r.left }));
+  }
+  const r = drafts.update(d, b);
+  if (r.error) return json(res, { error: r.error }, 400);
+  return json(res, state(d, r.doc, { stale: Boolean(r.stale), added: r.added || '' }), r.stale ? 409 : 200);
+}
+
+async function order(req, res, d) {
+  const b = await readForm(req);
+  const demo = !H.claimed();
+  if (d.order_id && orders.byId(d.order_id)) {
+    const o = orders.byId(d.order_id);
+    if (b.again !== '1') return go(res, `/o/${o.token}`);
+    const r = orders.resend(o, d);
+    return r.error ? html(res, pages.order(d, b, r.error), 409) : go(res, `/o/${o.token}?sent=1`);
+  }
+  if (b.site_url) return go(res, `/edit/${d.token}`); /* 사람 눈에 보이지 않는 칸이 채워져 있으면 자동 프로그램이다 */
+  const no = demo ? '' : privacy.refuse('order', b);
+  if (no) return html(res, pages.order(d, b, no), 400);
+  if (often(`order ${ipOf(req)}`, 12, 60 * MINUTE))
+    return html(res, pages.order(d, b, '잠시 뒤에 다시 보내 주세요.'), 429);
+  /* 예시 화면에서는 이름과 연락처를 받지 않는다. 해 본 사람에게만 보이고 하루 뒤에 지운다 */
+  const r = demo
+    ? orders.create(d, { ...b, name: '김예시', phone: '010-0000-0000' }, { vid: d.vid })
+    : orders.create(d, b, privacy.stamp('order'));
+  return r.error ? html(res, pages.order(d, b, r.error), 400) : go(res, `/o/${r.order.token}?sent=1`);
+}
+
+async function customer(req, res, m, p, qs) {
+  if (m === 'GET') {
+    if (p.startsWith('/uploads/')) return upload.serve(res, p.slice(9));
+    if (p.startsWith('/v/')) return viewer(req, res, p, qs);
+    if (p === '/frame') return html(res, pages.frame(), 200, { 'Content-Security-Policy': CSP_FRAME });
+    if (p === '/') return html(res, pages.home(drafts.mine(visitorOf(req))));
+    if (p === '/privacy') return html(res, privacy.pagePolicy());
+    if (p === '/make') {
+      const d = drafts.byToken(qs.get('d'));
+      if (d && d.picked) return go(res, `/edit/${d.token}`);
+      return html(
+        res,
+        pages.make(
+          d
+            ? d.answers
+            : cleanAnswers({
+                trade: drafts.tradesOn().includes(qs.get('t')) ? qs.get('t') : drafts.tradesOn()[0],
+                name: qs.get('name'),
+              }),
+          { draft: d, chosen: Boolean(qs.get('t')) },
+        ),
+      );
+    }
+    if (file(res, p)) return undefined;
+  }
+  if (m === 'POST' && p === '/make') return make(req, res);
+
+  const shared = /^\/s\/([0-9a-f]{24})$/.exec(p);
+  if (shared) {
+    const d = drafts.byShare(shared[1]);
+    if (!d) return lost(res, '열 수 없는 시안입니다', '시안을 만든 분이 보여 주기를 멈췄거나 지웠습니다.');
+    if (m === 'GET') return html(res, pages.shared(d, { sent: qs.get('sent') === '1' }));
+    const b = await readForm(req);
+    if (b.site_url) return go(res, `/s/${d.share}`);
+    if (often(`note ${ipOf(req)}`, 12, 10 * MINUTE))
+      return html(res, pages.shared(d, { err: '의견을 너무 자주 남겼습니다. 잠시 뒤에 다시 해 주세요.', b }), 429);
+    const r = drafts.comment(d, b);
+    return r.error ? html(res, pages.shared(d, { err: r.error, b }), 400) : go(res, `/s/${d.share}?sent=1#notes`);
+  }
+  const progress = /^\/o\/([0-9a-f]{24})$/.exec(p);
+  if (progress && m === 'GET') {
+    const o = orders.byToken(progress[1]);
+    const d = o && drafts.mine(visitorOf(req)).find((x) => x.order_id === o.id);
+    return o ? html(res, pages.progress(o, { sent: qs.get('sent') === '1', draft: d })) : lost(res);
+  }
+  const one = /^\/(pick|edit|order|api\/d)\/([0-9a-f]{24})(?:\/([a-z]+))?$/.exec(p);
+  const d = one && drafts.byToken(one[2]);
+  if (!d)
+    return one && one[1] === 'api/d'
+      ? json(res, { error: '시안을 찾지 못했습니다. 오래 쓰지 않아 지워졌을 수 있습니다.' }, 404)
+      : lost(
+          res,
+          one ? '시안을 찾지 못했습니다' : undefined,
+          one ? '오래 쓰지 않은 시안은 지웁니다. 처음부터 다시 만들어 주세요.' : undefined,
+        );
+  if (one[1] === 'api/d') return m === 'POST' ? editApi(req, res, d, one[3]) : json(res, state(d, drafts.docOf(d)));
+  if (one[1] === 'pick' && !one[3]) {
+    if (m === 'GET') return html(res, pages.pick(d));
+    const i = Number((await readForm(req)).cur);
+    if (![0, 1, 2].includes(i)) return html(res, pages.pick(d), 400);
+    drafts.choose(d, i);
+    return go(res, `/edit/${d.token}`);
+  }
+  if (one[1] === 'edit' && m === 'GET') {
+    if (!one[3]) return html(res, pages.edit(d, { host: origin(req) }));
+    if (one[3] === 'file')
+      return db().site.allow_file
+        ? download(res, drafts.docOf(d))
+        : lost(res, '내려받을 수 없습니다', '파일로 드리는 것은 운영자가 꺼 두었습니다.');
+  }
+  if (one[1] === 'order' && !one[3]) return m === 'GET' ? html(res, pages.order(d, {})) : order(req, res, d);
+  return lost(res);
+}
+
+/* ── 관리 ── */
+async function office(req, res, m, p, qs) {
+  if (p === '/admin/login') {
+    if (!H.claimed()) return go(res, '/start');
+    if (m === 'POST') return login(req, res, await readForm(req));
+    return isAdmin(req) ? go(res, '/admin') : html(res, pages.login());
+  }
+  if (p === '/admin/logout' && m === 'POST') return go(res, '/', { 'Set-Cookie': 'sid=; Max-Age=0; Path=/' });
+  if (H.claimed() && !isAdmin(req)) return go(res, '/admin/login');
+  if (!H.claimed() && m !== 'GET')
+    return html(
+      res,
+      adm.message(
+        '예시 화면입니다',
+        '예시에서는 저장하지 않습니다. 비밀번호를 정하면 이 화면을 그대로 쓸 수 있습니다.',
+        '/start',
+        '내 것으로 시작하기',
+      ),
+      403,
+    );
+  return manage.handle({
+    res,
+    m,
+    p,
+    qs,
+    b: m === 'POST' ? await readForm(req) : {},
+    vid: visitorOf(req),
+    html,
+    go,
+    lost,
+    view,
+    download,
+    privacy,
+    setPassword,
+    checkPassword: (pw) => same(hash(pw, conf().admin_pw_salt), conf().admin_pw_hash),
+    sid: () => sidCookie(req),
+  });
+}
+
+async function route(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const p = u.pathname;
+  const m = req.method === 'HEAD' ? 'GET' : req.method;
+  if (p === '/health') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    return res.end('ok');
+  }
+  if (tour.closed(req, res, p)) return undefined;
+  if (m !== 'GET' && m !== 'POST') return html(res, pages.lost('없는 화면입니다'), 405);
+  if (m === 'POST' && !sameOrigin(req)) {
+    const text = '요청이 온 곳을 확인하지 못했습니다. 새로고침한 뒤 다시 해 주세요.';
+    return p.startsWith('/api/')
+      ? json(res, { error: text }, 403)
+      : html(res, pages.lost('다시 시도해 주세요', text), 403);
+  }
+  if (p === '/start') {
+    if (m === 'POST') return start(req, res, await readForm(req));
+    if (conf().started) return go(res, '/admin');
+    return H.claimed() && !isAdmin(req) ? go(res, '/admin/login') : html(res, pages.start({}));
+  }
+  if (p === '/admin' || p.startsWith('/admin/')) return office(req, res, m, p, u.searchParams);
+  return customer(req, res, m, p, u.searchParams);
+}
+
+http
+  .createServer((req, res) => {
+    route(req, res).catch((e) => {
+      console.error('[vibe] 오류:', e);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('문제가 생겼습니다. 잠시 뒤 다시 해 주세요.');
+      }
+    });
+  })
+  .listen(PORT, () => {
+    const st = info();
+    console.log(`[vibe] listening on ${PORT}`);
+    console.log(`[vibe] storage=${st.mode} dir=${st.dir} boots=${st.boots} persistent=${st.persistent}`);
+    if (!H.claimed())
+      console.log('[vibe] 관리자를 아직 정하지 않았습니다. 첫 화면의 "내 것으로 시작하기"에서 정해 주세요.');
+  });
+/* 오래된 시안과 쓰지 않는 사진은 켤 때와 여섯 시간마다 지운다 */
+drafts.sweep();
+setInterval(drafts.sweep, 6 * 3600000).unref();

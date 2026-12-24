@@ -1,56 +1,27 @@
 {
   "id": "vibe",
+  "dataId": "vibe-studio",
   "name": "미니 빌더",
-  "tagline": "내 고객이 직접 초안을 만들어보게 한다",
-  "archetype": "⑨문서→판정→생성형",
+  "tagline": "고객이 홈페이지 시안을 직접 만들어 보고 그대로 의뢰하는 시안 접수 앱",
   "runtime": "nodejs",
   "entry": "server.js",
-  "adminPath": "/admin/login",
-  "verify": {
-    "paths": ["/", "/admin/login"],
-    "health": "/health",
-    "staticFallbackMarker": "서버가 아직 기동하지 않았습니다"
-  },
+  "adminPath": "/admin",
+  "verify": { "paths": ["/", "/make", "/start"], "health": "/health", "staticFallbackMarker": "서버가 아직 켜지지 않았습니다" },
   "logHints": [
-    { "grep": "관리자 초기 비밀번호", "what": "첫 로그인 비밀번호 (최초 1회만 출력)" },
-    { "grep": "storage=", "what": "데이터 저장 위치와 영속 여부" },
-    { "grep": "한도:", "what": "현재 걸려 있는 생성 한도 — 크레딧을 지키는 값" }
+    { "grep": "관리자를 아직", "what": "관리자를 정했는지" },
+    { "grep": "storage=", "what": "데이터 저장 위치와 영속 여부" }
   ],
   "requiredEnv": [],
   "optionalEnv": [
-    {
-      "key": "LLM_API_KEY",
-      "label": "AI API 키",
-      "desc": "방문자가 적은 대로 페이지를 만들어 줍니다. 없으면 준비된 예시 3종으로 흐름은 그대로 동작합니다.",
-      "recommend": "카페24 LLM Router",
-      "issueUrl": "https://llm-router.cafe24.com/keys"
-    }
+    { "key": "LLM_API_KEY", "label": "AI API 키", "desc": "고객이 적은 설명으로 구역의 글을 다시 씁니다. 없어도 시안 만들기와 의뢰는 모두 됩니다.", "recommend": "카페24 LLM Router", "issueUrl": "https://llm-router.cafe24.com/keys" }
   ],
   "onboarding": [
-    { "key": "biz_name", "q": "누가 제공하는 도구인가요? 방문자에게 이 이름이 보입니다.", "default": "스튜디오 온" },
-    { "key": "service_name", "q": "이 도구를 무엇이라 부를까요?", "default": "랜딩 초안 만들기" },
-    { "key": "headline", "q": "첫 화면 제목을 어떻게 쓸까요?", "default": "한 줄만 적으면 초안이 나옵니다" },
-    { "key": "limit_per_visitor", "q": "한 사람당 몇 번까지 무료로 쓰게 할까요? (크레딧을 지키는 값입니다)", "default": "3" },
-    { "key": "contact", "q": "더 하고 싶은 사람은 어디로 연락하나요?", "default": "hello@example.com" }
+    { "key": "biz_name", "q": "회사나 팀 이름이 무엇인가요?", "default": "", "path": "site.name" },
+    { "key": "service_name", "q": "고객에게 보일 서비스 이름을 정해 주세요. (예: 홈페이지 시안 만들기)", "default": "홈페이지 시안 만들기", "path": "site.service" },
+    { "key": "headline", "q": "첫 화면에 크게 쓸 문구를 적어 주세요.", "default": "질문 여섯 개에 답하면 홈페이지 시안 세 가지가 나옵니다", "path": "site.headline" },
+    { "key": "limit_per_visitor", "q": "한 사람이 시안을 몇 개까지 만들 수 있게 할까요?", "default": "3", "path": "site.limit", "type": "number" },
+    { "key": "contact", "q": "문의 받을 전화번호나 메일 주소를 알려 주세요.", "default": "", "path": "site.contact" }
   ],
   "seed": true,
-  "features": [
-    "방문자가 한 줄 적으면 HTML 한 장이 나온다 — 로그인 없이",
-    "미리보기 · 코드 보기 · 고치기 · 버전 되돌리기",
-    "한 사람당 · 하루 전체 두 겹 한도로 크레딧을 지킨다",
-    "브랜드 색과 말투를 내 것으로 (생성 규칙까지 고정)",
-    "만든 파일을 받아 AI SPACE로 바로 올리는 안내까지"
-  ],
-  "customizePrompts": [
-    "우리 브랜드 색으로 고정하고 로고를 넣어줘",
-    "3회까지만 무료로 쓰게 하고 그다음은 문의로 넘겨줘",
-    "생성 결과를 바로 이메일로 보내줘",
-    "이메일을 받고 나서 만들 수 있게 해줘",
-    "만들 수 있는 종류를 랜딩·소개 두 개로 제한해줘",
-    "누가 무엇을 만들었는지 슬랙으로 알려줘",
-    "완성된 초안을 갤러리로 공개해줘",
-    "고치기는 한 초안당 2번까지만 되게 해줘",
-    "만든 초안을 ZIP으로 받게 해줘",
-    "저장을 MySQL로 바꿔줘 (환경변수는 이미 주입되어 있음)"
-  ]
+  "adminAuth": { "mode": "settings" }
 }
